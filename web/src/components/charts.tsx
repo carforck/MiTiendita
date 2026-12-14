@@ -56,7 +56,7 @@ export function BarChart({ data, kind = "money", color = "bg-accent", height = 2
       </div>
       {/* Eje X */}
       <div className="ml-14 mt-1.5 flex gap-[3px] px-0.5 text-[11px] text-ink-2" aria-hidden>
-        {data.map((d, i) => <div key={d.key} className="flex-1 truncate text-center capitalize">{i % every === 0 ? d.label : ""}</div>)}
+        {data.map((d, i) => <div key={d.key} className="relative h-4 min-w-0 flex-1">{i % every === 0 && <span className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap capitalize">{d.label}</span>}</div>)}
       </div>
       <figcaption className="sr-only">{caption}</figcaption>
       <table className="sr-only"><tbody>{data.map((d) => <tr key={d.key}><th>{d.title ?? d.label}</th><td>{fmt(d.total)}</td></tr>)}</tbody></table>
