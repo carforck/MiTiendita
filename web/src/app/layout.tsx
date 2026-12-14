@@ -5,6 +5,8 @@ import "./globals.css";
 const inter = Inter({ variable: "--font-inter", subsets: ["latin"] });
 
 export const metadata: Metadata = {
+  // Entorno de prueba: fuera de los buscadores (quitar con DEMO_LOGIN cuando sea producción)
+  ...(process.env.DEMO_LOGIN === "true" ? { robots: { index: false, follow: false } } : {}),
   title: { default: "MiTiendita", template: "%s · MiTiendita" },
   description: "Punto de venta e inventario",
 };
