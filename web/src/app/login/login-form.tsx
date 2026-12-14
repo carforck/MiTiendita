@@ -7,9 +7,9 @@ import { Button, Card, Input, Label } from "@/components/ui";
 import { Sheet } from "@/components/sheet";
 
 const ROLES = [
-  { role: "admin", label: "Administrador", hint: "Audita todo: resumen, caja, gastos, usuarios", icon: ShieldCheck, tile: "bg-[#5856d6]" },
-  { role: "cajero", label: "Cajero", hint: "Vende, cobra y cuadra su turno", icon: ShoppingCart, tile: "bg-[#34c759]" },
-  { role: "comprador", label: "Comprador", hint: "Productos, compras e inventario", icon: Truck, tile: "bg-[#30b0c7]" },
+  { role: "admin", label: "Administrador", short: "Admin", hint: "Audita todo: resumen, caja, gastos, usuarios", icon: ShieldCheck, tile: "from-[#7d7aff] to-[#5856d6]" },
+  { role: "cajero", label: "Cajero", short: "Cajero", hint: "Vende, cobra y cuadra su turno", icon: ShoppingCart, tile: "from-[#4cd964] to-[#1fa045]" },
+  { role: "comprador", label: "Comprador", short: "Comprador", hint: "Productos, compras e inventario", icon: Truck, tile: "from-[#5ac8fa] to-[#30b0c7]" },
 ] as const;
 
 export function LoginForm({ demo }: { demo: boolean }) {
@@ -18,7 +18,7 @@ export function LoginForm({ demo }: { demo: boolean }) {
   const [help, setHelp] = useState(false);
   return (
     <>
-      <Card className="p-6">
+      <Card className="border-white/60 bg-white/70 p-5 shadow-xl shadow-black/[0.06] backdrop-blur-xl sm:p-6">
         <form action={action} className="space-y-4">
           <div>
             <Label htmlFor="email">Correo</Label>
@@ -57,24 +57,20 @@ function DemoAccess() {
   const [error, setError] = useState<string | null>(null);
   const go = (role: string) => { setWhich(role); setError(null); start(async () => { const r = await demoLoginAction(role); if (r?.error) setError(r.error); }); };
   return (
-    <section className="mt-5" aria-labelledby="demo-title">
+    <section className="mt-4" aria-labelledby="demo-title">
       <div className="mb-2 flex items-center gap-3">
         <span className="h-px flex-1 bg-line" />
         <h2 id="demo-title" className="text-[12px] font-medium uppercase tracking-wider text-ink-2">Probar sin contraseña</h2>
         <span className="h-px flex-1 bg-line" />
       </div>
-      <div className="grid gap-2">
-        {ROLES.map(({ role, label, hint, icon: I, tile }) => (
+      <div className="grid grid-cols-3 gap-2">
+        {ROLES.map(({ role, label, short, hint, icon: I, tile }) => (
           <button
-            key={role} type="button" disabled={pending} onClick={() => go(role)}
-            className={clsx("flex items-center gap-3 rounded-2xl bg-surface p-3 text-left ring-1 ring-line transition hover:ring-accent active:scale-[0.99] disabled:opacity-60", pending && which === role && "ring-accent")}
+            key={role} type="button" disabled={pending} onClick={() => go(role)} title={hint} aria-label={`Entrar como ${label}: ${hint}`}
+            className={clsx("group flex flex-col items-center gap-1.5 rounded-2xl bg-white/70 px-2 py-3 backdrop-blur-md text-center ring-1 ring-line transition hover:-translate-y-0.5 hover:shadow-md hover:ring-accent active:scale-[0.98] disabled:opacity-60", pending && which === role && "ring-2 ring-accent")}
           >
-            <span className={`grid size-10 place-items-center rounded-xl text-white ${tile}`}><I className="size-5" aria-hidden /></span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm font-medium">Entrar como {label}</span>
-              <span className="block truncate text-xs text-ink-2">{hint}</span>
-            </span>
-            <span className="text-xs text-ink-3">{pending && which === role ? "Entrando…" : "→"}</span>
+            <span className={`grid size-10 place-items-center rounded-xl bg-gradient-to-b text-white shadow-sm transition group-hover:scale-105 ${tile}`}><I className="size-5" aria-hidden /></span>
+            <span className="text-[13px] font-medium leading-tight">{pending && which === role ? "Entrando…" : short}</span>
           </button>
         ))}
       </div>

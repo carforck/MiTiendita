@@ -71,8 +71,34 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; }
 @media (prefers-reduced-motion: reduce) { .scan-sweep { animation: none; top: 50%; } }
 
 /* Login: íconos que flotan y logo que respira */
-@keyframes login-float { 0%, 100% { translate: 0 0; } 50% { translate: 0 -6px; } }
+
 @keyframes login-pop { 0%, 100% { scale: 1; } 50% { scale: 1.04; } }
-.login-float { animation: login-float 3.2s ease-in-out infinite; }
+
 .login-pop { animation: login-pop 2.8s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) { .login-float, .login-pop { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .login-pop { animation: none; } }
+
+/* Login: fondo vivo y fusión del video con el fondo */
+.login-aurora {
+  background-image: radial-gradient(rgb(0 0 0 / 0.05) 1px, transparent 1px);
+  background-size: 22px 22px;
+  mask-image: linear-gradient(to bottom, black, transparent 85%);
+}
+.login-aurora::before, .login-aurora::after {
+  content: ""; position: absolute; border-radius: 9999px; filter: blur(70px); opacity: 0.45;
+  width: 46vmax; height: 46vmax; animation: login-drift 24s ease-in-out infinite alternate;
+}
+.login-aurora::before { right: -14vmax; top: -18vmax; background: radial-gradient(circle, #8ee6a8, transparent 65%); }
+.login-aurora::after { right: 8vmax; bottom: -22vmax; background: radial-gradient(circle, #9cc8ff, transparent 65%); animation-delay: -12s; }
+@keyframes login-drift { 0% { translate: 0 0; scale: 1; } 50% { translate: -6vmax 4vmax; scale: 1.08; } 100% { translate: 3vmax -3vmax; scale: 0.95; } }
+.login-fade-x { background: linear-gradient(to right, transparent, var(--bg)); }
+.login-fade-y { background: linear-gradient(to bottom, transparent, var(--bg)); }
+@media (prefers-reduced-motion: reduce) { .login-aurora::before, .login-aurora::after { animation: none; } }
+/* Páginas legales */
+.legal h2 { margin-top: 1.5rem; font-size: 1.1rem; font-weight: 600; }
+.legal ul { list-style: disc; padding-left: 1.25rem; display: grid; gap: 0.35rem; }
+.legal a { color: var(--color-accent); text-decoration: underline; }
+/* Cinta de íconos del login */
+@keyframes marquee { from { translate: 0 0; } to { translate: calc(-50% - 0.5rem) 0; } }
+.marquee-track { animation: marquee 22s linear infinite; }
+.marquee-mask { mask-image: linear-gradient(to right, transparent, black 14%, black 86%, transparent); }
+@media (prefers-reduced-motion: reduce) { .marquee-track { animation: none; } }

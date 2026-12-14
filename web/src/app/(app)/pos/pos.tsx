@@ -8,6 +8,7 @@ import { Keypad } from "@/components/keypad";
 import { CameraScanner, beep, useScannerGun } from "@/components/barcode";
 import { CustomerQuickCreate } from "@/app/(app)/clientes/quick-create";
 import { setTabletMode, useTabletMode } from "@/components/tablet-mode";
+import { Lottie } from "@/components/lottie";
 import Link from "next/link";
 import { checkoutAction } from "@/app/actions";
 import { Badge, Button, Input } from "@/components/ui";
@@ -360,7 +361,7 @@ function CartPanel(p: {
         <CustomerQuickCreate onCreated={(c) => p.setCustomerId(c.id)} />
       </div>
       <ul className="flex-1 divide-y divide-line overflow-y-auto px-5">
-        {p.lines.length === 0 && <li className="py-16 text-center text-sm text-ink-2"><ShoppingCart className="mx-auto mb-2 size-8 text-ink-3" strokeWidth={1.4} />Toca un producto para agregarlo</li>}
+        {p.lines.length === 0 && <li className="py-8 text-center text-sm text-ink-2"><Lottie src="/lottie/elegir.json" className="mx-auto mb-1 size-36 scale-[1.6]" />Toca o escanea un producto para empezar</li>}
         {p.lines.map((l) => {
           const prod = p.byId.get(l.productId)!;
           return (
