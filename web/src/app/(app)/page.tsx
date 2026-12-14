@@ -71,7 +71,15 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
         </Card>
         <Card className="p-5">
           <h2 className="mb-4 text-sm font-semibold">Cobrado por método</h2>
-          <ShareBars items={d.byMethod.map((m) => ({ name: m.name, total: m.total, color: METHOD_COLOR[m.name] ?? "blue" }))} />
+          <ShareBars items={d.byMethod.filter((m) => m.total > 0 || ["Efectivo", "Datáfono", "Transferencia"].includes(m.name)).map((m) => ({ name: m.name, total: m.total, color: METHOD_COLOR[m.name] ?? "blue" }))} />
+          {d.byChannel.length > 0 && (
+            <div className="mt-4 border-t border-line pt-3">
+              <div className="mb-2 text-xs font-medium text-ink-2">Transferencias por canal</div>
+              <ul className="tabular space-y-1 text-sm">
+                {d.byChannel.map((c) => <li key={c.name} className="flex justify-between"><span className="text-ink-2">{c.name}</span><span className="font-medium">{formatMoney(c.total)}</span></li>)}
+              </ul>
+            </div>
+          )}
         </Card>
       </div>
 

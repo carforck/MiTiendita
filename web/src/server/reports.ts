@@ -88,7 +88,7 @@ export async function dashboardRange(userId: number | null, range: Range) {
   };
 
   const hourLabel = (h: number) => `${h % 12 || 12}${h < 12 ? "a" : "p"}`;
-  const [cur, prev, salesBy, retBy, byMethodRows, byCategoryRows, byHourRows, topRows, low] = await Promise.all([
+  const [cur, prev, salesBy, retBy, byMethodRows, byChannelRows, byCategoryRows, byHourRows, topRows, low] = await Promise.all([
     totals(curLo, curHi),
     totals(prevLo, prevHi),
     // Ventas agrupadas por día o por hora (según el período)
@@ -103,6 +103,11 @@ export async function dashboardRange(userId: number | null, range: Range) {
         select p.method_id, sum(p.applied) as total from sale_payments p join sales s on s.id=p.sale_id
         where s.status='completed' and s.created_at >= ${curLo} and s.created_at < ${curHi} and ${own} group by p.method_id
       ) x on x.method_id=m.id order by total desc, m.id`),
+    rows<{ channel: string; total: number }>(sql`
+      select coalesce(p.channel, 'Sin canal') as channel, sum(p.applied) as total from sale_payments p join sales s on s.id=p.sale_id
+      join payment_methods m on m.id=p.method_id
+      where m.channels is not null and s.status='completed' and s.created_at >= ${curLo} and s.created_at < ${curHi} and ${own}
+      group by 1 order by total desc`),
     rows<{ name: string; color: string; icon: string; total: number }>(sql`
       select c.name, c.color, c.icon, sum(sl.net - sl.returned_amount) as total
       from sales s join sale_lines sl on sl.sale_id=s.id join products p on p.id=sl.product_id join categories c on c.id=p.category_id
@@ -131,6 +136,7 @@ export async function dashboardRange(userId: number | null, range: Range) {
   return {
     range, from, to, days, cur, prev, series, byHour,
     byMethod: byMethodRows.map((r) => ({ name: r.name, total: n(r.total) })),
+    byChannel: byChannelRows.map((r) => ({ name: r.channel, total: n(r.total) })),
     byCategory: byCategoryRows.map((r) => ({ name: r.name, color: r.color, icon: r.icon, total: n(r.total) })),
     top: topRows.map((r) => ({ id: r.id, name: r.name, icon: r.icon, color: r.color, image: productImageUrl(r.id, r.image_at), qty: n(r.qty), total: n(r.total) })),
     ...low,

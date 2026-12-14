@@ -9,6 +9,32 @@ export interface PaymentMethodInfo {
 export interface PaymentInput {
   methodId: number;
   amount: Cents; // lo que entrega el cliente por ese método
+  channel?: string | null; // Transferencia: Nequi, Daviplata, Bancolombia…
+  reference?: string | null; // comprobante o número de aprobación
+}
+
+/** Canales de transferencia más comunes en Colombia (todos cuentan como "Transferencia"). */
+export const TRANSFER_CHANNELS = ["Nequi", "Daviplata", "Bancolombia", "Davivienda", "Bre-B / llave", "Otro"];
+
+/**
+ * Detalle de un pago: canal obligatorio si el método tiene canales (y debe ser uno de ellos);
+ * referencia opcional, hasta 40 caracteres simples. El efectivo no lleva detalle.
+ */
+export function paymentDetail(
+  m: { kind: MethodKind; channels: string[] | null; asksReference: boolean },
+  channel?: string | null, reference?: string | null,
+): { ok: true; channel: string | null; reference: string | null } | { ok: false; message: string } {
+  if (m.kind === "cash") return { ok: true, channel: null, reference: null };
+  const ch = channel?.trim() || null;
+  if (m.channels?.length) {
+    if (!ch) return { ok: false, message: "Indica por dónde llegó la transferencia (Nequi, Daviplata…)." };
+    if (!m.channels.includes(ch)) return { ok: false, message: "Canal de transferencia no válido." };
+  }
+  const ref = reference?.trim().replace(/\s+/g, " ") || null;
+  if (ref && (!m.asksReference || ref.length > 40 || !/^[\p{L}\p{N} ._#\/-]+$/u.test(ref))) {
+    return { ok: false, message: "La referencia solo admite letras, números y - . / # (máx. 40)." };
+  }
+  return { ok: true, channel: m.channels?.length ? ch : null, reference: ref };
 }
 export interface SettledPayment {
   methodId: number;

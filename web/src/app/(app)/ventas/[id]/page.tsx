@@ -73,7 +73,7 @@ export default async function VentaPage({ params }: PageProps<"/ventas/[id]">) {
           {s.discount > 0 && <Row k="Descuentos" v={`−${formatMoney(s.discount)}`} />}
           <Row k="IVA incluido" v={formatMoney(s.tax)} muted />
           <Row k="Total" v={formatMoney(s.total)} strong />
-          {payments.map(({ p, name }) => <Row key={p.id} k={name} v={formatMoney(p.tendered)} muted />)}
+          {payments.map(({ p, name }) => <Row key={p.id} k={`${name}${p.channel ? ` · ${p.channel}` : ""}${p.reference ? ` (${p.reference})` : ""}`} v={formatMoney(p.tendered)} muted />)}
           {s.change > 0 && <Row k="Vuelto" v={formatMoney(s.change)} muted />}
           {showCost && <Row k="Margen bruto" v={formatMoney(s.total - s.cost)} muted />}
           {returned > 0 && <Row k="Devuelto" v={`−${formatMoney(returned)}`} />}

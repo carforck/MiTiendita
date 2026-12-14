@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { db, schema, type Tx } from "@/db";
 import { priceCart } from "@/domain/pricing";
-import { settlePayments, type PaymentInput } from "@/domain/payments";
+import { paymentDetail, settlePayments, type PaymentInput } from "@/domain/payments";
 import { findShortages } from "@/domain/stock";
 import { computeReturn, validReason } from "@/domain/returns";
 import { can } from "@/domain/permissions";
@@ -124,7 +124,16 @@ export async function checkout(user: SessionUser, input: CheckoutInput): Promise
           unitCost: l.unitCost, taxRate: l.taxRate, discount: l.discount, net: l.net, tax: l.tax,
         })),
       );
-      await tx.insert(schema.salePayments).values(settled.payments.map((p) => ({ saleId: sale.id, methodId: p.methodId, tendered: p.tendered, applied: p.applied })));
+      const details = settled.payments.map((p) => {
+        const m = methods.find((x) => x.id === p.methodId)!;
+        const src = input.payments.find((x) => x.methodId === p.methodId);
+        const d = paymentDetail(m, src?.channel, src?.reference);
+        if (!d.ok) throw new BizError("invalid_payment", d.message);
+        return d;
+      });
+      await tx.insert(schema.salePayments).values(settled.payments.map((p, i) => ({
+        saleId: sale.id, methodId: p.methodId, tendered: p.tendered, applied: p.applied, channel: details[i].channel, reference: details[i].reference,
+      })));
       for (const l of cart.lines) {
         await moveStock(tx, { productId: l.productId, delta: -l.quantity, type: "sale", userId: user.id, refType: "sale", refId: sale.id });
       }

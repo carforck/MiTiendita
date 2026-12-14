@@ -1,7 +1,8 @@
 "use client";
+import { uuid } from "@/lib/uuid";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import clsx from "clsx";
-import { Check, Minus, Plus, Printer, ScanBarcode, Search, ShoppingCart, Tablet, Trash2, User, X } from "lucide-react";
+import { Check, Keyboard, Minus, Plus, Printer, ScanBarcode, Search, ShoppingCart, Tablet, Trash2, User, X } from "lucide-react";
 import { Clock } from "@/components/clock";
 import { Keypad } from "@/components/keypad";
 import { CameraScanner, beep, useScannerGun } from "@/components/barcode";
@@ -15,7 +16,7 @@ import { formatMoney, formatTyping, toCents } from "@/domain/money";
 import { MoneyInput } from "@/components/money-input";
 
 type Product = { id: number; code: string; name: string; icon: string | null; price: number; stock: number; minStock: number; categoryId: number; imageUrl: string | null };
-type Method = { id: number; name: string; kind: "cash" | "other"; icon: string };
+type Method = { id: number; name: string; kind: "cash" | "other"; icon: string; channels: string[] | null; asksReference: boolean };
 type Line = { productId: number; quantity: number };
 type Receipt = { saleId: number; total: number; change: number; lines: { name: string; quantity: number; price: number }[]; payments: { name: string; amount: number }[]; at: Date; customer: string };
 
@@ -25,7 +26,7 @@ function loadCart(): { lines: Line[]; checkoutId: string; customerId: number | n
     const saved = JSON.parse(localStorage.getItem(STORE_KEY) ?? "null");
     if (saved?.checkoutId) return { lines: saved.lines ?? [], checkoutId: saved.checkoutId, customerId: saved.customerId ?? null };
   } catch {}
-  return { lines: [], checkoutId: crypto.randomUUID(), customerId: null };
+  return { lines: [], checkoutId: uuid(), customerId: null };
 }
 
 export function Pos(props: {
@@ -53,6 +54,10 @@ export function Pos(props: {
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const [sel, setSel] = useState(-1); // producto resaltado con las flechas
+  const [lineSel, setLineSel] = useState<number | null>(null); // línea del carrito activa (+ − * Supr)
+  const [help, setHelp] = useState(false);
   const tablet = useTabletMode();
 
   useEffect(() => {
@@ -61,18 +66,21 @@ export function Pos(props: {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "F2") { e.preventDefault(); searchRef.current?.focus(); }
-      if (e.key === "F9" && lines.length && props.cashOpen) { e.preventDefault(); setPaying(true); }
-      if (e.key === "Escape") setPaying(false);
+      if (e.key === "F1") { e.preventDefault(); setHelp((h) => !h); }
+      if (e.key === "F2") { e.preventDefault(); searchRef.current?.focus(); searchRef.current?.select(); }
+      if (e.key === "F4") { e.preventDefault(); document.getElementById("pos-customer")?.focus(); }
+      if (e.key === "F9" && !paying && lines.length && props.cashOpen) { e.preventDefault(); setPaying(true); }
+      if (e.key === "Escape") { setPaying(false); setHelp(false); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [lines.length, props.cashOpen]);
+  }, [lines.length, props.cashOpen, paying]);
 
   const inCart = (id: number) => lines.find((l) => l.productId === id)?.quantity ?? 0;
   const add = (p: Product, qty = 1) => {
     if (inCart(p.id) + qty > p.stock) return toast(`Sin stock suficiente de ${p.name}`);
     setLines((ls) => (ls.some((l) => l.productId === p.id) ? ls.map((l) => (l.productId === p.id ? { ...l, quantity: l.quantity + qty } : l)) : [...ls, { productId: p.id, quantity: qty }]));
+    setLineSel(p.id);
   };
   const setQty = (id: number, q: number) => {
     const p = byId.get(id)!;
@@ -85,14 +93,14 @@ export function Pos(props: {
   }
   const [scanning, setScanning] = useState(false);
   // Código leído por pistola, cámara o Enter en el buscador
-  const onCode = (raw: string) => {
+  const onCode = (raw: string, qty = 1) => {
     const code = raw.trim();
     const p = products.find((x) => x.code === code);
     if (!p) { beep(false); toast(`Código ${code} no registrado`); return; }
-    if (inCart(p.id) + 1 > p.stock) { beep(false); toast(`Sin stock suficiente de ${p.name}`); return; }
+    if (inCart(p.id) + qty > p.stock) { beep(false); toast(`Sin stock suficiente de ${p.name}`); return; }
     beep();
-    add(p);
-    toast(`Agregado: ${p.name}`);
+    add(p, qty);
+    toast(`Agregado: ${qty > 1 ? `${qty} × ` : ""}${p.name}`);
   };
   useScannerGun(onCode, !paying && !receipt);
 
@@ -104,12 +112,53 @@ export function Pos(props: {
   const total = lines.reduce((s, l) => s + l.quantity * (byId.get(l.productId)?.price ?? 0), 0);
   const count = lines.reduce((s, l) => s + l.quantity, 0);
 
+  const activeLine = lineSel !== null && lines.some((l) => l.productId === lineSel) ? lineSel : lines.at(-1)?.productId ?? null;
+  const cols = () => (gridRef.current ? getComputedStyle(gridRef.current).gridTemplateColumns.split(" ").length : 1);
+  const moveSel = (to: number) => {
+    const n = Math.max(-1, Math.min(filtered.length - 1, to));
+    setSel(n);
+    if (n >= 0) gridRef.current?.children[n]?.scrollIntoView({ block: "nearest" });
+  };
+
   const onSearchEnter = () => {
-    // Lector de código de barras: código exacto → agrega directo
-    const q = query.trim();
-    if (products.some((p) => p.code === q)) { onCode(q); setQuery(""); return; }
-    if (filtered.length === 1) { add(filtered[0]); setQuery(""); return; }
-    if (/^\d{6,}$/.test(q)) { onCode(q); setQuery(""); }
+    const raw = query.trim();
+    // "*6" → la línea activa queda en 6 unidades
+    const setTo = raw.match(/^\*(\d{1,4})$/);
+    if (setTo) { if (activeLine !== null) setQty(activeLine, Number(setTo[1])); setQuery(""); return; }
+    // "3*7702…" o "3*arroz" → agrega 3 unidades
+    const mult = raw.match(/^(\d{1,3})\*(.+)$/);
+    const qty = mult ? Number(mult[1]) : 1;
+    const q = mult ? mult[2].trim() : raw;
+    if (sel >= 0 && filtered[sel] && !mult) { add(filtered[sel]); setQuery(""); setSel(-1); return; }
+    if (products.some((p) => p.code === q)) { onCode(q, qty); setQuery(""); return; }
+    const hits = mult ? products.filter((p) => p.name.toLowerCase().includes(q.toLowerCase()) || p.code.includes(q)) : filtered;
+    if (hits.length === 1) { add(hits[0], qty); setQuery(""); setSel(-1); return; }
+    if (/^\d{6,}$/.test(q)) { onCode(q, qty); setQuery(""); return; }
+    if (hits.length > 1 && sel < 0) moveSel(0); // varias coincidencias: elige con las flechas
+  };
+
+  const onSearchKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    const empty = query.trim() === "";
+    if (e.key === "Enter") { e.preventDefault(); onSearchEnter(); return; }
+    if (e.key === "ArrowDown") { e.preventDefault(); moveSel(sel < 0 ? 0 : sel + cols()); return; }
+    if (e.key === "ArrowUp") { e.preventDefault(); moveSel(sel - cols()); return; }
+    if (sel >= 0 && e.key === "ArrowRight") { e.preventDefault(); moveSel(sel + 1); return; }
+    if (sel >= 0 && e.key === "ArrowLeft") { e.preventDefault(); moveSel(sel - 1); return; }
+    if (e.key === "Escape") { setQuery(""); setSel(-1); return; }
+    if (!empty) return;
+    // Con el buscador vacío, las teclas manejan la línea activa del carrito
+    if (e.key === "?") { e.preventDefault(); setHelp(true); return; }
+    if (activeLine === null) return;
+    const line = lines.find((l) => l.productId === activeLine)!;
+    if (e.key === "+") { e.preventDefault(); setQty(activeLine, line.quantity + 1); }
+    if (e.key === "-") { e.preventDefault(); setQty(activeLine, line.quantity - 1); }
+    if (e.key === "Delete") { e.preventDefault(); setQty(activeLine, 0); }
+    if (e.key === "PageUp" || e.key === "PageDown") {
+      e.preventDefault();
+      const i = lines.findIndex((l) => l.productId === activeLine);
+      const next = lines[Math.max(0, Math.min(lines.length - 1, i + (e.key === "PageUp" ? -1 : 1)))];
+      setLineSel(next.productId);
+    }
   };
 
   const done = (r: Receipt) => {
@@ -117,14 +166,14 @@ export function Pos(props: {
     setPaying(false);
     setLines([]);
     setCustomerId(null);
-    setCheckoutId(crypto.randomUUID());
+    setCheckoutId(uuid());
   };
 
   const cart = (
     <CartPanel
       lines={lines} byId={byId} total={total} count={count} setQty={setQty}
       customers={props.customers} customerId={customerId} setCustomerId={setCustomerId}
-      onPay={() => setPaying(true)} cashOpen={props.cashOpen} onClear={() => setLines([])} look={look} tablet={tablet}
+      onPay={() => setPaying(true)} cashOpen={props.cashOpen} onClear={() => setLines([])} look={look} tablet={tablet} activeLine={activeLine} onSelectLine={setLineSel}
     />
   );
 
@@ -161,9 +210,9 @@ export function Pos(props: {
             <Input
               ref={searchRef}
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && onSearchEnter()}
-              placeholder="Buscar producto o escanear código  (F2)"
+              onChange={(e) => { setQuery(e.target.value); setSel(-1); }}
+              onKeyDown={onSearchKey}
+              placeholder="Buscar o escanear  ·  3*código = 3 unidades  ·  F1 atajos"
               className={clsx("pl-9 pr-10", tablet ? "h-14 rounded-2xl text-[17px]" : "h-11 text-[15px]")}
               autoFocus
               aria-label="Buscar producto"
@@ -182,8 +231,8 @@ export function Pos(props: {
           </div>
         </header>
 
-        <div className={clsx("grid flex-1 auto-rows-min gap-3 overflow-y-auto p-4 pb-28 md:p-6", tablet ? "grid-cols-[repeat(auto-fill,minmax(168px,1fr))] gap-4" : "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5")}>
-          {filtered.map((p) => {
+        <div ref={gridRef} className={clsx("grid flex-1 auto-rows-min gap-3 overflow-y-auto p-4 pb-28 md:p-6", tablet ? "grid-cols-[repeat(auto-fill,minmax(168px,1fr))] gap-4" : "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5")}>
+          {filtered.map((p, idx) => {
             const q = inCart(p.id);
             const out = p.stock - q <= 0;
             return (
@@ -194,6 +243,7 @@ export function Pos(props: {
                 className={clsx(
                   "group relative flex flex-col rounded-2xl border bg-surface text-left shadow-card transition active:scale-[0.97] disabled:opacity-45", tablet ? "p-4" : "p-3.5",
                   q ? "border-accent ring-2 ring-accent-soft" : "border-line hover:border-ink-3/50",
+                  idx === sel && "outline outline-[3px] outline-offset-2 outline-accent",
                 )}
               >
                 {q > 0 && <span className="tabular absolute right-2.5 top-2.5 grid min-w-6 place-items-center rounded-full bg-accent px-1.5 text-xs font-semibold text-white">{q}</span>}
@@ -236,7 +286,7 @@ export function Pos(props: {
             done({
               saleId: r.data.saleId, total: r.data.total, change: r.data.change, at: new Date(), customer: cust,
               lines: lines.map((l) => ({ name: byId.get(l.productId)!.name, quantity: l.quantity, price: byId.get(l.productId)!.price })),
-              payments: payments.map((p) => ({ name: methods.find((m) => m.id === p.methodId)!.name, amount: p.amount })),
+              payments: payments.map((p) => ({ name: `${methods.find((m) => m.id === p.methodId)!.name}${p.channel ? ` · ${p.channel}` : ""}${p.reference ? ` (${p.reference})` : ""}`, amount: p.amount })),
             });
             setCartOpen(false);
             return null;
@@ -244,6 +294,7 @@ export function Pos(props: {
         />
       )}
       {receipt && <ReceiptDialog r={receipt} cashier={props.cashier} onClose={() => { setReceipt(null); searchRef.current?.focus(); }} />}
+      {help && <ShortcutsHelp onClose={() => { setHelp(false); searchRef.current?.focus(); }} />}
       {scanning && <CameraScanner onClose={() => setScanning(false)} onDetected={(c) => { setScanning(false); onCode(c); }} />}
       {flash && <div role="status" className="fixed left-1/2 top-6 z-50 -translate-x-1/2 rounded-full bg-ink px-4 py-2 text-sm text-bg shadow-lg">{flash}</div>}
     </div>
@@ -270,6 +321,7 @@ function CartPanel(p: {
   lines: Line[]; byId: Map<number, Product>; total: number; count: number; setQty: (id: number, q: number) => void;
   customers: { id: number; name: string; docId: string | null }[]; customerId: number | null; setCustomerId: (n: number | null) => void;
   onPay: () => void; cashOpen: boolean; onClear: () => void; look: (p: Product) => { name: string; color: string }; tablet: boolean;
+  activeLine: number | null; onSelectLine: (id: number) => void;
 }) {
   const btn = p.tablet ? "size-11" : "size-8";
   return (
@@ -281,7 +333,7 @@ function CartPanel(p: {
       <div className="flex items-center gap-2 px-5 pb-3">
         <label className="flex flex-1 items-center gap-2 rounded-xl border border-line bg-surface-2 px-3 text-sm">
           <User className="size-4 text-ink-3" />
-          <select value={p.customerId ?? ""} onChange={(e) => p.setCustomerId(e.target.value ? Number(e.target.value) : null)} className="h-10 flex-1 bg-transparent outline-none" aria-label="Cliente">
+          <select id="pos-customer" value={p.customerId ?? ""} onChange={(e) => p.setCustomerId(e.target.value ? Number(e.target.value) : null)} className="h-10 flex-1 bg-transparent outline-none" aria-label="Cliente">
             <option value="">Consumidor final</option>
             {p.customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
@@ -293,7 +345,7 @@ function CartPanel(p: {
         {p.lines.map((l) => {
           const prod = p.byId.get(l.productId)!;
           return (
-            <li key={l.productId} className="flex items-center gap-3 py-3">
+            <li key={l.productId} onClick={() => p.onSelectLine(l.productId)} aria-current={p.activeLine === l.productId || undefined} className={clsx("-mx-2 flex items-center gap-3 rounded-xl px-2 py-3", p.activeLine === l.productId && p.lines.length > 1 && "bg-accent-soft/60")}>
               <IconTile {...p.look(prod)} size="md" />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-medium">{prod.name}</div>
@@ -324,7 +376,7 @@ function CartPanel(p: {
 
 function PayDialog({ total, methods, canDiscount, tablet, onClose, onPay }: {
   total: number; methods: Method[]; canDiscount: boolean; tablet: boolean; onClose: () => void;
-  onPay: (payments: { methodId: number; amount: number }[], orderDiscount: number) => Promise<string | null>;
+  onPay: (payments: { methodId: number; amount: number; channel?: string | null; reference?: string | null }[], orderDiscount: number) => Promise<string | null>;
 }) {
   const cashId = methods.find((m) => m.kind === "cash")?.id ?? methods[0]?.id;
   const [amounts, setAmounts] = useState<Record<number, string>>({});
@@ -332,6 +384,11 @@ function PayDialog({ total, methods, canDiscount, tablet, onClose, onPay }: {
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const [active, setActive] = useState<number>(cashId);
+  const [details, setDetails] = useState<Record<number, { channel: string | null; reference: string }>>({});
+  const refs = useRef<Record<number, HTMLInputElement | null>>({});
+  const detail = (m: Method) => details[m.id] ?? { channel: m.channels?.[0] ?? null, reference: "" };
+  const setDetail = (m: Method, d: Partial<{ channel: string | null; reference: string }>) => setDetails((x) => ({ ...x, [m.id]: { ...detail(m), ...d } }));
+  const focusMethod = (i: number) => { const m = methods[(i + methods.length) % methods.length]; setActive(m.id); refs.current[m.id]?.focus(); };
   const disc = canDiscount ? toCents(discount || "0") ?? 0 : 0;
   const due = Math.max(total - disc, 0);
   const paid = Object.values(amounts).reduce((s, v) => s + (toCents(v || "0") ?? 0), 0);
@@ -340,13 +397,24 @@ function PayDialog({ total, methods, canDiscount, tablet, onClose, onPay }: {
   const set = (id: number, v: string) => setAmounts((a) => ({ ...a, [id]: formatTyping(v, 0) }));
   const quick = [...new Set([due, ...[1000, 2000, 5000, 10000, 20000, 50000, 100000].map((b) => Math.ceil(due / (b * 100)) * b * 100)])].filter((v) => v >= due).sort((a, b) => a - b).slice(0, 4);
 
-  const submit = () =>
+  function submit() {
     start(async () => {
       setError(null);
-      const payments = Object.entries(amounts).map(([id, v]) => ({ methodId: Number(id), amount: toCents(v || "0") ?? -1 })).filter((p) => p.amount !== 0);
+      const payments = Object.entries(amounts).map(([id, v]) => {
+        const m = methods.find((x) => x.id === Number(id))!;
+        const d = detail(m);
+        return { methodId: m.id, amount: toCents(v || "0") ?? -1, channel: d.channel, reference: d.reference.trim() || null };
+      }).filter((p) => p.amount !== 0);
       const err = await onPay(payments, disc);
       if (err) setError(err);
     });
+  }
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "F9") { e.preventDefault(); if (missing === 0 && !pending) submit(); } };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
@@ -360,17 +428,44 @@ function PayDialog({ total, methods, canDiscount, tablet, onClose, onPay }: {
         <div className={clsx(tablet && "mt-2 grid gap-6 md:grid-cols-2")}>
         <div>
         <div className="mt-5 space-y-2">
-          {methods.map((m) => (
-            <label key={m.id} onClick={() => setActive(m.id)} className={clsx("flex items-center gap-3 rounded-xl border pl-2.5 pr-3 transition", tablet && active === m.id ? "border-accent ring-4 ring-accent-soft" : amounts[m.id] ? "border-accent bg-accent-soft/50" : "border-line")}>
+          {methods.map((m, i) => (
+            <div key={m.id}>
+            <label onClick={() => setActive(m.id)} className={clsx("flex items-center gap-3 rounded-xl border pl-2.5 pr-3 transition", tablet && active === m.id ? "border-accent ring-4 ring-accent-soft" : amounts[m.id] ? "border-accent bg-accent-soft/50" : "border-line")}>
               <IconTile name={m.icon} color={m.kind === "cash" ? "green" : m.icon === "credit-card" ? "indigo" : "teal"} size="sm" />
               <span className="w-28 text-sm font-medium">{m.name}</span>
               <input
                 placeholder="0" value={amounts[m.id] ?? ""} onChange={(e) => set(m.id, e.target.value)}
                 className={clsx("tabular min-w-0 flex-1 bg-transparent text-right font-medium outline-none", tablet ? "h-14 text-[20px]" : "h-11 text-[17px]")} aria-label={`Monto en ${m.name}`}
                 autoFocus={!tablet && m.id === cashId} readOnly={tablet} inputMode={tablet ? "none" : "numeric"} onFocus={() => setActive(m.id)}
+                ref={(el) => { refs.current[m.id] = el; }}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowDown") { e.preventDefault(); focusMethod(i + 1); }
+                  if (e.key === "ArrowUp") { e.preventDefault(); focusMethod(i - 1); }
+                  if (e.altKey && /^[1-9]$/.test(e.key)) { e.preventDefault(); focusMethod(Number(e.key) - 1); }
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    // Campo vacío: completa lo que falta con este método. Si ya cuadra: confirma.
+                    if (!amounts[m.id] && missing > 0) set(m.id, String(Math.round(missing / 100)));
+                    else if (missing === 0 && !pending) submit();
+                  }
+                }}
               />
             </label>
+            {amounts[m.id] && (m.channels?.length || m.asksReference) ? (
+              <div className="mb-1 ml-2 mt-1.5 flex flex-wrap items-center gap-1.5 border-l-2 border-line pl-3">
+                {m.channels?.map((c) => (
+                  <button key={c} type="button" onClick={() => setDetail(m, { channel: c })} aria-pressed={detail(m).channel === c}
+                    className={clsx("rounded-full border px-2.5 py-1 text-[12px] font-medium transition", detail(m).channel === c ? "border-ink bg-ink text-white" : "border-line text-ink-2 hover:text-ink")}>{c}</button>
+                ))}
+                {m.asksReference && (
+                  <input value={detail(m).reference} onChange={(e) => setDetail(m, { reference: e.target.value.slice(0, 40) })} placeholder={m.channels?.length ? "Comprobante (opcional)" : "Nº aprobación (opcional)"}
+                    aria-label={`Referencia de ${m.name}`} className="h-7 min-w-0 flex-1 rounded-lg border border-line bg-surface-2 px-2 text-[12px] outline-none focus:border-accent" />
+                )}
+              </div>
+            ) : null}
+            </div>
           ))}
+          {!tablet && <p className="pt-1 text-[11px] text-ink-2"><kbd className="kbd">↑↓</kbd> método · <kbd className="kbd">Enter</kbd> en campo vacío = completa lo que falta · <kbd className="kbd">Enter</kbd> o <kbd className="kbd">F9</kbd> confirma</p>}
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
           {quick.map((v) => (
@@ -439,6 +534,33 @@ function ReceiptDialog({ r, cashier, onClose }: { r: Receipt; cashier: string; o
           <Button variant="secondary" onClick={() => window.print()}><Printer className="size-4" /> Imprimir</Button>
           <Button onClick={onClose} autoFocus>Nueva venta</Button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+const SHORTCUTS: [string, string][] = [
+  ["F2", "Ir al buscador"], ["↑ ↓ ← →", "Moverse entre productos"], ["Enter", "Agregar el producto resaltado o el código escrito"],
+  ["3*código", "Agregar 3 unidades (también 3*arroz)"], ["*6", "Dejar la línea activa en 6 unidades"],
+  ["+  /  −", "Sumar o restar una unidad a la línea activa"], ["Re Pág / Av Pág", "Cambiar la línea activa del carrito"],
+  ["Supr", "Quitar la línea activa"], ["F4", "Elegir cliente"], ["F9", "Cobrar · dentro del cobro: confirmar"],
+  ["↑ ↓ (en el cobro)", "Cambiar de método de pago"], ["Enter (campo vacío)", "Completar lo que falta con ese método"],
+  ["Esc", "Cerrar ventana o limpiar búsqueda"], ["F1  o  ?", "Ver esta ayuda"],
+];
+
+function ShortcutsHelp({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/30 backdrop-blur-sm" onClick={onClose} />
+      <div role="dialog" aria-modal aria-labelledby="kb-title" className="relative w-full max-w-lg rounded-[24px] bg-surface p-6 shadow-2xl">
+        <button onClick={onClose} autoFocus className="absolute right-4 top-4 rounded-full bg-surface-2 p-1.5 text-ink-2" aria-label="Cerrar"><X className="size-4" /></button>
+        <h2 id="kb-title" className="mb-4 flex items-center gap-2 text-lg font-semibold"><Keyboard className="size-5" /> Atajos de teclado</h2>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+          {SHORTCUTS.map(([k, d]) => (
+            <div key={k} className="contents"><dt><kbd className="kbd whitespace-nowrap">{k}</kbd></dt><dd className="text-ink-2">{d}</dd></div>
+          ))}
+        </dl>
+        <p className="mt-4 text-xs text-ink-2">La pistola lectora funciona siempre, aunque el cursor no esté en el buscador.</p>
       </div>
     </div>
   );

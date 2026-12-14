@@ -1,4 +1,5 @@
 "use client";
+import { uuid } from "@/lib/uuid";
 import { useState, useTransition } from "react";
 import { Ban, RotateCcw, X } from "lucide-react";
 import { returnAction, voidSaleAction } from "@/app/actions";
@@ -11,7 +12,7 @@ export function SaleActions({ saleId, canVoid, canReturn, lines, methods }: {
   const [mode, setMode] = useState<"void" | "return" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
-  const [token] = useState(() => crypto.randomUUID());
+  const [token] = useState(() => uuid());
   const [qty, setQty] = useState<Record<number, number>>({});
   const close = () => { setMode(null); setError(null); };
 

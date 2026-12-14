@@ -25,7 +25,7 @@ export default async function PosPage() {
     <Pos
       products={products.map(({ imageAt, ...p }) => ({ ...p, imageUrl: productImageUrl(p.id, imageAt) }))}
       categories={categories}
-      methods={methods.map((m) => ({ id: m.id, name: m.name, kind: m.kind, icon: m.icon }))}
+      methods={methods.map((m) => ({ id: m.id, name: m.name, kind: m.kind, icon: m.icon, channels: m.channels, asksReference: m.asksReference }))}
       customers={customers}
       cashOpen={!!session}
       canDiscount={can(user.role, "sale.discount")}

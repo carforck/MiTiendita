@@ -72,6 +72,8 @@ export const paymentMethods = pgTable("payment_methods", {
   kind: methodKindEnum("kind").notNull(),
   icon: text("icon").notNull().default("credit-card"),
   active: boolean("active").notNull().default(true),
+  channels: text("channels").array(), // p. ej. Transferencia: Nequi, Daviplata, Bancolombia…
+  asksReference: boolean("asks_reference").notNull().default(false), // nº de comprobante / aprobación
 });
 
 export const customers = pgTable("customers", {
@@ -146,6 +148,8 @@ export const salePayments = pgTable("sale_payments", {
   methodId: integer("method_id").notNull().references(() => paymentMethods.id),
   tendered: money("tendered").notNull(),
   applied: money("applied").notNull(),
+  channel: text("channel"), // por dónde llegó la transferencia (Nequi, Daviplata…)
+  reference: text("reference"), // comprobante de la transferencia o aprobación del datáfono
 });
 
 export const saleReturns = pgTable("sale_returns", {

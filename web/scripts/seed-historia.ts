@@ -88,9 +88,9 @@ async function main() {
       const r = rnd();
       const cashTender = Math.ceil(total / 100 / pick([1000, 2000, 5000, 10000, 50000])) * pick([1000, 2000, 5000, 10000, 50000]) * 100;
       const payments = r < 0.6 ? [{ methodId: m("Efectivo"), amount: Math.max(cashTender, total) }]
-        : r < 0.82 ? [{ methodId: m("Transferencia"), amount: total }]
+        : r < 0.82 ? [{ methodId: m("Transferencia"), amount: total, channel: pick(["Nequi", "Nequi", "Daviplata", "Bancolombia"]) }]
         : r < 0.96 ? [{ methodId: m("Datáfono"), amount: total }]
-        : [{ methodId: m("Transferencia"), amount: Math.floor(total / 2) }, { methodId: m("Efectivo"), amount: total - Math.floor(total / 2) }];
+        : [{ methodId: m("Transferencia"), amount: Math.floor(total / 2), channel: "Nequi" }, { methodId: m("Efectivo"), amount: total - Math.floor(total / 2) }];
       const res = await checkout(cashier, {
         checkoutId: randomUUID(), items: [...items].map(([productId, quantity]) => ({ productId, quantity })), payments,
         customerId: customers.length && rnd() < 0.12 ? pick(customers).id : null,

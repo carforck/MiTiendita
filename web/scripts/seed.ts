@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "../src/db/schema";
+import { TRANSFER_CHANNELS } from "../src/domain/payments";
 
 const client = postgres(process.env.DATABASE_URL!, { max: 1 });
 const db = drizzle(client, { schema });
@@ -21,8 +22,8 @@ async function main() {
 
   await db.insert(schema.paymentMethods).values([
     { name: "Efectivo", kind: "cash", icon: "banknote" },
-    { name: "Datáfono", kind: "other", icon: "credit-card" },
-    { name: "Transferencia", kind: "other", icon: "landmark" },
+    { name: "Datáfono", kind: "other", icon: "credit-card", asksReference: true },
+    { name: "Transferencia", kind: "other", icon: "landmark", channels: TRANSFER_CHANNELS, asksReference: true },
   ]);
 
   const cats = await db.insert(schema.categories).values([
