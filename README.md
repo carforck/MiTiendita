@@ -30,6 +30,12 @@ las gráficas del Resumen. Corre una sola vez; para repetir, `npm run db:seed` p
 Pesos colombianos (COP) sin centavos. Los campos de dinero ponen los puntos de miles al digitar.
 Métodos de pago: Efectivo (único con vuelto), Datáfono y Transferencia.
 
+## Probar desde el celular o la tablet (red local)
+- `npm run dev` y abrir `http://<IP-del-equipo>:3100` (misma red Wi-Fi).
+- Para usar la **cámara** (escáner) hace falta HTTPS: en otra terminal `npm run lan:https` y abrir
+  `https://<IP-del-equipo>:3443`. El certificado es autofirmado: la primera vez el celular pide aceptarlo
+  ("Configuración avanzada → Continuar"). Si cambia la IP del equipo: `bash scripts/dev-cert.sh`.
+
 ## Código de barras y fotos
 - Pistola lectora: en Vender se puede escanear en cualquier momento (Enter al final), sin enfocar el buscador.
 - Cámara: botón de escáner en el buscador y en el código del producto. Requiere localhost o HTTPS.

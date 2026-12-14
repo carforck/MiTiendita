@@ -1,5 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
+import { eq } from "drizzle-orm";
+import { db, schema } from "@/db";
 import { requireAction } from "@/server/auth";
 import { BizError, run } from "@/server/errors";
 import { removeProductImage, saveProductImage } from "@/server/product-images";
@@ -51,5 +53,16 @@ export async function removeProductImageAction(id: number) {
     await removeProductImage(u, id);
     revalidatePath("/", "layout");
     return { imageUrl: null };
+  });
+}
+
+/** Al escanear o escribir un código en el formulario: ¿ya existe? (para avisar antes de guardar) */
+export async function lookupCodeAction(code: string) {
+  return run(async () => {
+    await requireAction("product.manage");
+    const c = code.trim().toUpperCase();
+    if (!c || c.length > 40) return null;
+    const [p] = await db.select({ id: schema.products.id, name: schema.products.name }).from(schema.products).where(eq(schema.products.code, c));
+    return p ?? null;
   });
 }

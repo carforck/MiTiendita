@@ -17,7 +17,8 @@
     "test:flujo": "npm run db:seed && tsx --conditions=react-server --env-file=.env.local scripts/flujo.ts",
     "postinstall": "node scripts/copy-zxing.mjs",
     "db:seed:carulla": "tsx --conditions=react-server --env-file=.env.local scripts/seed-carulla.ts",
-    "db:seed:historia": "tsx --conditions=react-server --env-file=.env.local scripts/seed-historia.ts"
+    "db:seed:historia": "tsx --conditions=react-server --env-file=.env.local scripts/seed-historia.ts",
+    "lan:https": "node scripts/https-proxy.mjs"
   },
   "dependencies": {
     "barcode-detector": "^3.2.6",
