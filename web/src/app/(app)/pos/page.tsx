@@ -1,0 +1,35 @@
+import { asc, eq } from "drizzle-orm";
+import { db, schema } from "@/db";
+import { requirePage } from "@/server/auth";
+import { openSessionOf } from "@/server/cash";
+import { can } from "@/domain/permissions";
+import { productImageUrl } from "@/lib/images";
+import { PosClient as Pos } from "./pos-client";
+
+export const metadata = { title: "Vender" };
+
+export default async function PosPage() {
+  const user = await requirePage("sale.create");
+  const [products, categories, methods, customers, session] = await Promise.all([
+    db
+      .select({ id: schema.products.id, code: schema.products.code, name: schema.products.name, icon: schema.products.icon, price: schema.products.price, stock: schema.products.stock, minStock: schema.products.minStock, categoryId: schema.products.categoryId, imageAt: schema.products.imageAt })
+      .from(schema.products)
+      .where(eq(schema.products.active, true))
+      .orderBy(asc(schema.products.name)),
+    db.select().from(schema.categories).orderBy(asc(schema.categories.id)),
+    db.select().from(schema.paymentMethods).where(eq(schema.paymentMethods.active, true)).orderBy(asc(schema.paymentMethods.id)),
+    db.select({ id: schema.customers.id, name: schema.customers.name, docId: schema.customers.docId }).from(schema.customers).orderBy(asc(schema.customers.name)),
+    openSessionOf(user.id),
+  ]);
+  return (
+    <Pos
+      products={products.map(({ imageAt, ...p }) => ({ ...p, imageUrl: productImageUrl(p.id, imageAt) }))}
+      categories={categories}
+      methods={methods.map((m) => ({ id: m.id, name: m.name, kind: m.kind, icon: m.icon }))}
+      customers={customers}
+      cashOpen={!!session}
+      canDiscount={can(user.role, "sale.discount")}
+      cashier={user.name}
+    />
+  );
+}

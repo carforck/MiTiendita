@@ -1,0 +1,243 @@
+import { sql } from "drizzle-orm";
+import { bigint, boolean, check, customType, index, integer, jsonb, pgEnum, pgTable, serial, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+
+const money = (name: string) => bigint(name, { mode: "number" });
+const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+
+export const roleEnum = pgEnum("role", ["admin", "cajero", "comprador"]);
+export const methodKindEnum = pgEnum("method_kind", ["cash", "other"]);
+export const saleStatusEnum = pgEnum("sale_status", ["completed", "voided"]);
+export const stockMoveEnum = pgEnum("stock_move_type", ["sale", "sale_void", "return", "purchase", "adjust_in", "adjust_out", "initial"]);
+export const cashMoveEnum = pgEnum("cash_move_type", ["opening", "sale", "refund", "void", "cash_in", "cash_out"]);
+
+export const users = pgTable("users", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  role: roleEnum("role").notNull(),
+  active: boolean("active").notNull().default(true),
+  createdAt: createdAt(),
+});
+
+export const sessions = pgTable("sessions", {
+  id: text("id").primaryKey(), // sha256 del token de la cookie
+  userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: createdAt(),
+});
+
+export const categories = pgTable("categories", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull().unique(),
+  icon: text("icon").notNull().default("package"),
+  color: text("color").notNull().default("blue"),
+});
+
+export const products = pgTable(
+  "products",
+  {
+    id: serial("id").primaryKey(),
+    code: text("code").notNull().unique(),
+    name: text("name").notNull(),
+    icon: text("icon"), // si es null se usa el de la categoría
+    categoryId: integer("category_id").notNull().references(() => categories.id),
+    price: money("price").notNull(), // IVA incluido
+    cost: money("cost").notNull(),
+    taxRate: integer("tax_rate").notNull().default(0),
+    stock: integer("stock").notNull().default(0),
+    minStock: integer("min_stock").notNull().default(0),
+    active: boolean("active").notNull().default(true),
+    imageAt: timestamp("image_at", { withTimezone: true }), // fecha de la foto; también versiona su URL
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }),
+  },
+  (t) => [check("stock_non_negative", sql`${t.stock} >= 0`), check("price_non_negative", sql`${t.price} >= 0 and ${t.cost} >= 0`)],
+);
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
+
+/** Foto de referencia del producto (WebP ya reducida). Vive en la BD para no depender de un disco. */
+export const productImages = pgTable("product_images", {
+  productId: integer("product_id").primaryKey().references(() => products.id, { onDelete: "cascade" }),
+  mime: text("mime").notNull(),
+  data: bytea("data").notNull(),
+  source: text("source"), // "upload" o la tienda de donde vino en datos de prueba
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const paymentMethods = pgTable("payment_methods", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull().unique(),
+  kind: methodKindEnum("kind").notNull(),
+  icon: text("icon").notNull().default("credit-card"),
+  active: boolean("active").notNull().default(true),
+});
+
+export const customers = pgTable("customers", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  docId: text("doc_id").unique(),
+  phone: text("phone"),
+  email: text("email"),
+  createdAt: createdAt(),
+});
+
+export const cashSessions = pgTable(
+  "cash_sessions",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id").notNull().references(() => users.id),
+    openedAt: timestamp("opened_at", { withTimezone: true }).notNull().defaultNow(),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    openingAmount: money("opening_amount").notNull(),
+    expected: money("expected"),
+    counted: money("counted"),
+    difference: money("difference"),
+    notes: text("notes"),
+  },
+  // un solo turno abierto por usuario
+  (t) => [uniqueIndex("one_open_session_per_user").on(t.userId).where(sql`${t.closedAt} is null`)],
+);
+
+export const sales = pgTable(
+  "sales",
+  {
+    id: serial("id").primaryKey(),
+    checkoutId: uuid("checkout_id").notNull().unique(), // idempotencia (R16)
+    userId: integer("user_id").notNull().references(() => users.id),
+    customerId: integer("customer_id").references(() => customers.id),
+    customerName: text("customer_name").notNull().default("Consumidor final"), // copia histórica
+    cashSessionId: integer("cash_session_id").references(() => cashSessions.id),
+    status: saleStatusEnum("status").notNull().default("completed"),
+    subtotal: money("subtotal").notNull(),
+    discount: money("discount").notNull(),
+    tax: money("tax").notNull(),
+    total: money("total").notNull(),
+    cost: money("cost").notNull(),
+    change: money("change").notNull(),
+    createdAt: createdAt(),
+    voidedAt: timestamp("voided_at", { withTimezone: true }),
+    voidedBy: integer("voided_by").references(() => users.id),
+    voidReason: text("void_reason"),
+  },
+  (t) => [index("sales_created_idx").on(t.createdAt), index("sales_user_idx").on(t.userId)],
+);
+
+export const saleLines = pgTable("sale_lines", {
+  id: serial("id").primaryKey(),
+  saleId: integer("sale_id").notNull().references(() => sales.id),
+  productId: integer("product_id").notNull().references(() => products.id),
+  name: text("name").notNull(),
+  quantity: integer("quantity").notNull(),
+  unitPrice: money("unit_price").notNull(),
+  unitCost: money("unit_cost").notNull(),
+  taxRate: integer("tax_rate").notNull(),
+  discount: money("discount").notNull(),
+  net: money("net").notNull(),
+  tax: money("tax").notNull(),
+  returnedQty: integer("returned_qty").notNull().default(0),
+  returnedAmount: money("returned_amount").notNull().default(0),
+});
+
+export const salePayments = pgTable("sale_payments", {
+  id: serial("id").primaryKey(),
+  saleId: integer("sale_id").notNull().references(() => sales.id),
+  methodId: integer("method_id").notNull().references(() => paymentMethods.id),
+  tendered: money("tendered").notNull(),
+  applied: money("applied").notNull(),
+});
+
+export const saleReturns = pgTable("sale_returns", {
+  id: serial("id").primaryKey(),
+  token: uuid("token").notNull().unique(), // idempotencia (R18)
+  saleId: integer("sale_id").notNull().references(() => sales.id),
+  userId: integer("user_id").notNull().references(() => users.id),
+  reason: text("reason").notNull(),
+  total: money("total").notNull(),
+  refundMethodId: integer("refund_method_id").notNull().references(() => paymentMethods.id),
+  cashSessionId: integer("cash_session_id").references(() => cashSessions.id),
+  createdAt: createdAt(),
+});
+
+export const saleReturnItems = pgTable("sale_return_items", {
+  id: serial("id").primaryKey(),
+  returnId: integer("return_id").notNull().references(() => saleReturns.id),
+  saleLineId: integer("sale_line_id").notNull().references(() => saleLines.id),
+  productId: integer("product_id").notNull().references(() => products.id),
+  quantity: integer("quantity").notNull(),
+  amount: money("amount").notNull(),
+});
+
+export const cashMoves = pgTable("cash_moves", {
+  id: serial("id").primaryKey(),
+  sessionId: integer("session_id").notNull().references(() => cashSessions.id),
+  type: cashMoveEnum("type").notNull(),
+  amount: money("amount").notNull(),
+  saleId: integer("sale_id").references(() => sales.id),
+  returnId: integer("return_id").references(() => saleReturns.id),
+  note: text("note"),
+  userId: integer("user_id").notNull().references(() => users.id),
+  createdAt: createdAt(),
+});
+
+export const suppliers = pgTable("suppliers", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  company: text("company"),
+  phone: text("phone"),
+  email: text("email"),
+  createdAt: createdAt(),
+});
+
+export const purchases = pgTable("purchases", {
+  id: serial("id").primaryKey(),
+  supplierId: integer("supplier_id").notNull().references(() => suppliers.id),
+  userId: integer("user_id").notNull().references(() => users.id),
+  invoiceRef: text("invoice_ref").notNull(),
+  total: money("total").notNull(),
+  createdAt: createdAt(),
+});
+
+export const purchaseLines = pgTable("purchase_lines", {
+  id: serial("id").primaryKey(),
+  purchaseId: integer("purchase_id").notNull().references(() => purchases.id),
+  productId: integer("product_id").notNull().references(() => products.id),
+  quantity: integer("quantity").notNull(),
+  unitCost: money("unit_cost").notNull(),
+});
+
+/** Kardex: solo inserción. Toda escritura de products.stock deja una fila aquí en la misma transacción. */
+export const stockMovements = pgTable(
+  "stock_movements",
+  {
+    id: serial("id").primaryKey(),
+    productId: integer("product_id").notNull().references(() => products.id),
+    type: stockMoveEnum("type").notNull(),
+    delta: integer("delta").notNull(),
+    before: integer("before").notNull(),
+    after: integer("after").notNull(),
+    refType: text("ref_type"),
+    refId: integer("ref_id"),
+    reason: text("reason"),
+    userId: integer("user_id").references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index("stock_mov_product_idx").on(t.productId, t.createdAt)],
+);
+
+export const auditLog = pgTable(
+  "audit_log",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
+    userName: text("user_name").notNull(),
+    action: text("action").notNull(),
+    entity: text("entity").notNull(),
+    entityId: integer("entity_id"),
+    summary: text("summary").notNull(),
+    data: jsonb("data"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("audit_created_idx").on(t.createdAt), index("audit_entity_idx").on(t.entity, t.entityId)],
+);

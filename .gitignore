@@ -1,0 +1,10 @@
+# Clon del sistema legado (solo consulta local, tiene su propio repo)
+referencia-php/
+# Dependencias, builds y secretos
+node_modules/
+.next/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store

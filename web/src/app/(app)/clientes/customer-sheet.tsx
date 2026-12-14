@@ -1,0 +1,121 @@
+"use client";
+import { useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
+import clsx from "clsx";
+import { AtSign, IdCard, Phone, UserRound, X } from "lucide-react";
+import { Button, Input, Label } from "@/components/ui";
+import { nitCheckDigit, normalizeDocId, validateCustomer, type CustomerErrors, type CustomerField } from "@/domain/customers";
+import { createCustomerAction, updateCustomerAction } from "./actions";
+
+export type CustomerRef = { id: number; name: string; docId: string | null };
+export type CustomerFormValue = { id: number; name: string; docId: string | null; phone: string | null; email: string | null };
+
+/**
+ * Hoja para crear o editar un cliente: sube desde abajo en móvil y es un diálogo centrado en escritorio.
+ * Valida en el navegador con las mismas reglas del servidor (`@/domain/customers`) y muestra por campo
+ * los errores que devuelva el servidor (p. ej. documento duplicado).
+ */
+export function CustomerSheet({ customer, compact = false, onClose, onSaved }: {
+  customer?: CustomerFormValue;
+  compact?: boolean;
+  onClose: () => void;
+  onSaved: (c: CustomerRef) => void;
+}) {
+  const uid = useId();
+  const [v, setV] = useState({ name: customer?.name ?? "", docId: customer?.docId ?? "", phone: customer?.phone ?? "", email: customer?.email ?? "" });
+  const [errors, setErrors] = useState<CustomerErrors>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const nameRef = useRef<HTMLInputElement>(null);
+  const editing = !!customer;
+
+  const closeRef = useRef(onClose);
+  useEffect(() => { closeRef.current = onClose; }, [onClose]);
+  useEffect(() => {
+    nameRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") closeRef.current(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const set = (k: CustomerField) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    setV((o) => ({ ...o, [k]: e.target.value }));
+    if (errors[k]) setErrors((o) => ({ ...o, [k]: undefined }));
+  };
+
+  const submit = () => {
+    setFormError(null);
+    const check = validateCustomer(v, { currentDocId: customer?.docId ?? null });
+    if (!check.ok) { setErrors(check.errors); return; }
+    start(async () => {
+      const r = editing ? await updateCustomerAction(customer.id, v) : await createCustomerAction(v);
+      if (r.ok) { onSaved({ id: r.data.id, name: r.data.name, docId: r.data.docId }); return; }
+      const fields = (r.data?.fields ?? null) as CustomerErrors | null;
+      if (fields) setErrors(fields);
+      setFormError(r.message);
+    });
+  };
+
+  // Ayuda: NIT de empresa (9 dígitos, empieza por 8 o 9) sin dígito de verificación
+  const doc = normalizeDocId(v.docId);
+  const nitHint = doc && /^[89]\d{8}$/.test(doc) && !errors.docId ? `Si es NIT, el dígito de verificación es ${nitCheckDigit(doc)} (${doc}-${nitCheckDigit(doc)}).` : null;
+
+  const titleId = `${uid}-title`;
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center text-left sm:items-center">
+      <div className="absolute inset-0 bg-black/30 backdrop-blur-sm" onClick={onClose} aria-hidden />
+      <form
+        role="dialog" aria-modal aria-labelledby={titleId} noValidate
+        className={clsx("relative max-h-[92dvh] w-full overflow-y-auto rounded-t-[24px] bg-surface shadow-2xl sm:rounded-[24px]", compact ? "max-w-sm p-5" : "max-w-md p-6")}
+        onSubmit={(e) => { e.preventDefault(); submit(); }}
+      >
+        <div className="mx-auto -mt-2 mb-3 h-1.5 w-10 rounded-full bg-line sm:hidden" aria-hidden />
+        <button type="button" onClick={onClose} className="absolute right-4 top-4 rounded-full bg-surface-2 p-1.5 text-ink-2 hover:text-ink" aria-label="Cerrar"><X className="size-4" /></button>
+        <h2 id={titleId} className="text-lg font-semibold tracking-tight">{editing ? "Editar cliente" : "Nuevo cliente"}</h2>
+        {!compact && <p className="mt-0.5 text-sm text-ink-2">{editing ? "Las ventas anteriores conservan el nombre con el que se hicieron." : "Solo el nombre es obligatorio."}</p>}
+
+        <div className={clsx("mt-4", compact ? "space-y-3" : "space-y-4")}>
+          <Field id={`${uid}-name`} label="Nombre" icon={<UserRound className="size-4" />} error={errors.name}>
+            <Input ref={nameRef} id={`${uid}-name`} name="name" value={v.name} onChange={set("name")} required maxLength={120} autoComplete="off"
+              placeholder="Ej. Luz Dary Gómez" aria-invalid={!!errors.name} aria-describedby={errors.name ? `${uid}-name-err` : undefined} className="pl-9" />
+          </Field>
+          <Field id={`${uid}-doc`} label="Documento (CC o NIT)" optional icon={<IdCard className="size-4" />} error={errors.docId} hint={nitHint}>
+            <Input id={`${uid}-doc`} name="docId" value={v.docId} onChange={set("docId")} maxLength={20} autoComplete="off" inputMode="text"
+              placeholder="Ej. 43567890 o 900123456-8" aria-invalid={!!errors.docId} aria-describedby={errors.docId ? `${uid}-doc-err` : nitHint ? `${uid}-doc-hint` : undefined} className="tabular pl-9" />
+          </Field>
+          <div className={clsx("grid gap-3", !compact && "sm:grid-cols-2 sm:gap-4")}>
+            <Field id={`${uid}-phone`} label="Celular" optional icon={<Phone className="size-4" />} error={errors.phone}>
+              <Input id={`${uid}-phone`} name="phone" type="tel" value={v.phone} onChange={set("phone")} maxLength={20} autoComplete="off"
+                placeholder="300 123 4567" aria-invalid={!!errors.phone} aria-describedby={errors.phone ? `${uid}-phone-err` : undefined} className="tabular pl-9" />
+            </Field>
+            <Field id={`${uid}-email`} label="Correo" optional icon={<AtSign className="size-4" />} error={errors.email}>
+              <Input id={`${uid}-email`} name="email" type="email" value={v.email} onChange={set("email")} maxLength={254} autoComplete="off" autoCapitalize="none" spellCheck={false}
+                placeholder="nombre@correo.com" aria-invalid={!!errors.email} aria-describedby={errors.email ? `${uid}-email-err` : undefined} className="pl-9" />
+            </Field>
+          </div>
+        </div>
+
+        {formError && <p role="alert" className="mt-4 rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{formError}</p>}
+        <div className="mt-5 flex gap-2">
+          <Button type="button" variant="secondary" size="lg" className="flex-1" onClick={onClose}>Cancelar</Button>
+          <Button type="submit" size="lg" className="flex-1" disabled={pending}>{pending ? "Guardando…" : editing ? "Guardar cambios" : "Crear cliente"}</Button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function Field({ id, label, optional, icon, error, hint, children }: {
+  id: string; label: string; optional?: boolean; icon: ReactNode; error?: string; hint?: string | null; children: ReactNode;
+}) {
+  return (
+    <div>
+      <Label htmlFor={id}>{label}{optional && <span className="font-normal text-ink-3"> · opcional</span>}</Label>
+      <div className="relative">
+        <span className={clsx("pointer-events-none absolute left-3 top-1/2 -translate-y-1/2", error ? "text-danger" : "text-ink-3")}>{icon}</span>
+        {children}
+      </div>
+      {error ? <p id={`${id}-err`} className="mt-1 text-[12.5px] text-danger">{error}</p>
+        : hint ? <p id={`${id}-hint`} className="mt-1 text-[12.5px] text-ink-2">{hint}</p> : null}
+    </div>
+  );
+}

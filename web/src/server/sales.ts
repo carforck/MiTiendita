@@ -1,0 +1,256 @@
+import "server-only";
+import { and, asc, eq, inArray } from "drizzle-orm";
+import { db, schema, type Tx } from "@/db";
+import { priceCart } from "@/domain/pricing";
+import { settlePayments, type PaymentInput } from "@/domain/payments";
+import { findShortages } from "@/domain/stock";
+import { computeReturn, validReason } from "@/domain/returns";
+import { can } from "@/domain/permissions";
+import { formatMoney, type Cents } from "@/domain/money";
+import { audit } from "./audit";
+import type { SessionUser } from "./auth";
+import { openSessionOf } from "./cash";
+import { BizError } from "./errors";
+import { moveStock } from "./stock";
+
+export interface CheckoutInput {
+  checkoutId: string; // uuid generado por el POS al iniciar el carrito
+  items: { productId: number; quantity: number; discount?: Cents }[];
+  orderDiscount?: Cents;
+  payments: PaymentInput[];
+  customerId?: number | null;
+}
+export interface CheckoutResult {
+  saleId: number;
+  total: Cents;
+  change: Cents;
+  replayed: boolean;
+}
+
+const PRICING_MSG: Record<string, string> = {
+  empty_cart: "El carrito está vacío.",
+  invalid_quantity: "Hay una cantidad no válida.",
+  invalid_discount: "El descuento no es válido.",
+  total_cero: "El total de la venta es cero.",
+  total_excede: "El total supera el máximo permitido.",
+};
+
+async function replay(tx: Tx | typeof db, checkoutId: string, user: SessionUser): Promise<CheckoutResult | null> {
+  const [s] = await tx.select().from(schema.sales).where(eq(schema.sales.checkoutId, checkoutId));
+  if (!s) return null;
+  if (s.userId !== user.id) throw new BizError("forbidden", "Este cobro pertenece a otro usuario."); // R16
+  return { saleId: s.id, total: s.total, change: s.change, replayed: true };
+}
+
+export async function checkout(user: SessionUser, input: CheckoutInput): Promise<CheckoutResult> {
+  if (!/^[0-9a-f-]{36}$/i.test(input.checkoutId)) throw new BizError("invalid", "Identificador de cobro inválido.");
+  const hasDiscount = (input.orderDiscount ?? 0) > 0 || input.items.some((i) => (i.discount ?? 0) > 0);
+  if (hasDiscount && !can(user.role, "sale.discount")) throw new BizError("forbidden", "No tienes permiso para aplicar descuentos.");
+
+  try {
+    return await db.transaction(async (tx) => {
+      const prev = await replay(tx, input.checkoutId, user);
+      if (prev) return prev;
+
+      const session = await openSessionOf(user.id, tx);
+      if (!session) throw new BizError("no_cash", "Abre la caja antes de cobrar.");
+
+      const ids = [...new Set(input.items.map((i) => i.productId))].sort((a, b) => a - b);
+      if (ids.length === 0) throw new BizError("empty_cart", PRICING_MSG.empty_cart);
+      // Bloqueo en orden de id para evitar interbloqueos entre cajas
+      const prods = await tx.select().from(schema.products).where(inArray(schema.products.id, ids)).orderBy(asc(schema.products.id)).for("update");
+      const byId = new Map(prods.map((p) => [p.id, p]));
+      for (const id of ids) {
+        const p = byId.get(id);
+        if (!p || !p.active) throw new BizError("product_unavailable", "Un producto del carrito ya no está disponible.");
+      }
+
+      // R02: precios y costos leídos del servidor, nunca del cliente
+      const priced = priceCart(
+        input.items.map((i) => {
+          const p = byId.get(i.productId)!;
+          return { productId: p.id, name: p.name, quantity: i.quantity, unitPrice: p.price, unitCost: p.cost, taxRate: p.taxRate, discount: i.discount ?? 0 };
+        }),
+        input.orderDiscount ?? 0,
+      );
+      if (!priced.ok) throw new BizError(priced.error, PRICING_MSG[priced.error]);
+      const cart = priced.cart;
+
+      const short = findShortages(cart.lines, new Map(prods.map((p) => [p.id, p.stock])));
+      if (short.length) {
+        throw new BizError("stock", `Stock insuficiente: ${short.map((s) => `${s.name} (hay ${s.available})`).join(", ")}.`, { shortages: short });
+      }
+
+      const methods = await tx.select().from(schema.paymentMethods);
+      const settled = settlePayments(cart.total, input.payments, methods);
+      if (!settled.ok) {
+        const e = settled.error;
+        const msg =
+          e.code === "faltante" ? `Falta ${formatMoney(e.missing)} para completar el pago.`
+          : e.code === "exceso_sin_efectivo" ? "Solo el efectivo puede superar el total (vuelto)."
+          : e.code === "vuelto_excede_efectivo" ? "El vuelto no puede ser mayor que el efectivo recibido."
+          : e.code === "sin_metodos" ? "No hay métodos de pago activos."
+          : "Hay un pago no válido.";
+        throw new BizError(e.code, msg, e.code === "faltante" ? { missing: e.missing } : undefined);
+      }
+
+      let customerName = "Consumidor final";
+      if (input.customerId) {
+        const [c] = await tx.select().from(schema.customers).where(eq(schema.customers.id, input.customerId));
+        if (!c) throw new BizError("invalid", "Cliente no encontrado.");
+        customerName = c.name;
+      }
+
+      const [sale] = await tx
+        .insert(schema.sales)
+        .values({
+          checkoutId: input.checkoutId,
+          userId: user.id,
+          customerId: input.customerId || null,
+          customerName,
+          cashSessionId: session.id,
+          subtotal: cart.subtotal,
+          discount: cart.discount,
+          tax: cart.tax,
+          total: cart.total,
+          cost: cart.cost,
+          change: settled.change,
+        })
+        .returning();
+
+      await tx.insert(schema.saleLines).values(
+        cart.lines.map((l) => ({
+          saleId: sale.id, productId: l.productId, name: l.name, quantity: l.quantity, unitPrice: l.unitPrice,
+          unitCost: l.unitCost, taxRate: l.taxRate, discount: l.discount, net: l.net, tax: l.tax,
+        })),
+      );
+      await tx.insert(schema.salePayments).values(settled.payments.map((p) => ({ saleId: sale.id, methodId: p.methodId, tendered: p.tendered, applied: p.applied })));
+      for (const l of cart.lines) {
+        await moveStock(tx, { productId: l.productId, delta: -l.quantity, type: "sale", userId: user.id, refType: "sale", refId: sale.id });
+      }
+      if (settled.cashApplied > 0) {
+        await tx.insert(schema.cashMoves).values({ sessionId: session.id, type: "sale", amount: settled.cashApplied, saleId: sale.id, userId: user.id });
+      }
+      await audit(tx, user, "create", "sale", sale.id, `Venta #${sale.id} por ${formatMoney(cart.total)}`, {
+        total: cart.total, discount: cart.discount, payments: settled.payments, change: settled.change,
+      });
+      return { saleId: sale.id, total: cart.total, change: settled.change, replayed: false };
+    });
+  } catch (e) {
+    // Doble clic / segunda pestaña: otro envío ganó la carrera en el UNIQUE(checkout_id)
+    if ((e as { code?: string })?.code === "23505") {
+      const prev = await replay(db, input.checkoutId, user);
+      if (prev) return prev;
+    }
+    throw e;
+  }
+}
+
+/** Anulación (solo admin): reemplaza el borrado físico del legado. Repone stock y saca el efectivo de caja. */
+export async function voidSale(user: SessionUser, saleId: number, reason: string) {
+  if (!can(user.role, "sale.void")) throw new BizError("forbidden", "No tienes permiso para anular ventas.");
+  if (!validReason(reason)) throw new BizError("invalid", "El motivo debe tener entre 10 y 255 caracteres.");
+  return db.transaction(async (tx) => {
+    const [sale] = await tx.select().from(schema.sales).where(eq(schema.sales.id, saleId)).for("update");
+    if (!sale) throw new BizError("not_found", "Venta no encontrada.");
+    if (sale.status === "voided") return { already: true };
+    const lines = await tx.select().from(schema.saleLines).where(eq(schema.saleLines.saleId, saleId));
+    if (lines.some((l) => l.returnedQty > 0)) throw new BizError("has_returns", "La venta tiene devoluciones; no se puede anular.");
+
+    const pays = await tx
+      .select({ applied: schema.salePayments.applied, kind: schema.paymentMethods.kind })
+      .from(schema.salePayments)
+      .innerJoin(schema.paymentMethods, eq(schema.paymentMethods.id, schema.salePayments.methodId))
+      .where(eq(schema.salePayments.saleId, saleId));
+    const cash = pays.filter((p) => p.kind === "cash").reduce((s, p) => s + p.applied, 0);
+    if (cash > 0) {
+      // El efectivo sale del turno original si sigue abierto; si no, del turno del que anula
+      let sessionId: number | null = null;
+      if (sale.cashSessionId) {
+        const [orig] = await tx.select().from(schema.cashSessions).where(eq(schema.cashSessions.id, sale.cashSessionId));
+        if (orig && !orig.closedAt) sessionId = orig.id;
+      }
+      sessionId ??= (await openSessionOf(user.id, tx))?.id ?? null;
+      if (!sessionId) throw new BizError("no_cash", "La caja de esa venta ya cerró: abre tu caja para registrar la salida de efectivo.");
+      await tx.insert(schema.cashMoves).values({ sessionId, type: "void", amount: cash, saleId, userId: user.id, note: reason.trim() });
+    }
+    for (const l of lines) {
+      await moveStock(tx, { productId: l.productId, delta: l.quantity, type: "sale_void", userId: user.id, refType: "sale", refId: saleId, reason: reason.trim() });
+    }
+    await tx.update(schema.sales).set({ status: "voided", voidedAt: new Date(), voidedBy: user.id, voidReason: reason.trim() }).where(eq(schema.sales.id, saleId));
+    await audit(tx, user, "void", "sale", saleId, `Anuló venta #${saleId} (${formatMoney(sale.total)}): ${reason.trim()}`);
+    return { already: false };
+  });
+}
+
+export interface ReturnInput {
+  token: string;
+  saleId: number;
+  items: { lineId: number; quantity: number }[];
+  reason: string;
+  refundMethodId: number;
+}
+
+export async function createReturn(user: SessionUser, input: ReturnInput) {
+  if (!can(user.role, "return.create")) throw new BizError("forbidden", "No tienes permiso para registrar devoluciones.");
+  if (!validReason(input.reason)) throw new BizError("invalid", "El motivo debe tener entre 10 y 255 caracteres.");
+  try {
+    return await db.transaction(async (tx) => {
+      const [dup] = await tx.select().from(schema.saleReturns).where(eq(schema.saleReturns.token, input.token));
+      if (dup) return { returnId: dup.id, total: dup.total, replayed: true };
+
+      const [sale] = await tx.select().from(schema.sales).where(eq(schema.sales.id, input.saleId)).for("update");
+      if (!sale) throw new BizError("not_found", "Venta no encontrada.");
+      if (sale.status === "voided") throw new BizError("voided", "La venta está anulada.");
+      const lines = await tx.select().from(schema.saleLines).where(eq(schema.saleLines.saleId, sale.id));
+      const r = computeReturn(
+        lines.map((l) => ({ lineId: l.id, productId: l.productId, quantity: l.quantity, net: l.net, returnedQty: l.returnedQty, returnedAmount: l.returnedAmount })),
+        input.items,
+      );
+      if (!r.ok) {
+        const m = { empty: "Indica al menos una unidad a devolver.", invalid_quantity: "Cantidad no válida.", exceeds_pending: "No puedes devolver más de lo pendiente.", unknown_line: "Línea no válida." };
+        throw new BizError(r.error, m[r.error]);
+      }
+      const [method] = await tx.select().from(schema.paymentMethods).where(eq(schema.paymentMethods.id, input.refundMethodId));
+      if (!method) throw new BizError("invalid", "Método de reembolso no válido.");
+      let sessionId: number | null = null;
+      if (method.kind === "cash") {
+        sessionId = (await openSessionOf(user.id, tx))?.id ?? null;
+        if (!sessionId) throw new BizError("no_cash", "Abre la caja para reembolsar en efectivo.");
+      }
+      const [ret] = await tx
+        .insert(schema.saleReturns)
+        .values({ token: input.token, saleId: sale.id, userId: user.id, reason: input.reason.trim(), total: r.total, refundMethodId: method.id, cashSessionId: sessionId })
+        .returning();
+      for (const it of r.items) {
+        const l = lines.find((x) => x.id === it.lineId)!;
+        await tx.insert(schema.saleReturnItems).values({ returnId: ret.id, saleLineId: it.lineId, productId: it.productId, quantity: it.quantity, amount: it.amount });
+        await tx
+          .update(schema.saleLines)
+          .set({ returnedQty: l.returnedQty + it.quantity, returnedAmount: l.returnedAmount + it.amount })
+          .where(and(eq(schema.saleLines.id, l.id), eq(schema.saleLines.returnedQty, l.returnedQty)));
+        await moveStock(tx, { productId: it.productId, delta: it.quantity, type: "return", userId: user.id, refType: "return", refId: ret.id, reason: input.reason.trim() });
+      }
+      if (sessionId) await tx.insert(schema.cashMoves).values({ sessionId, type: "refund", amount: r.total, returnId: ret.id, saleId: sale.id, userId: user.id });
+      await audit(tx, user, "create", "sale_return", ret.id, `Devolución #${ret.id} de venta #${sale.id} por ${formatMoney(r.total)}`, { items: r.items });
+      return { returnId: ret.id, total: r.total, replayed: false };
+    });
+  } catch (e) {
+    if ((e as { code?: string })?.code === "23505") {
+      const [dup] = await db.select().from(schema.saleReturns).where(eq(schema.saleReturns.token, input.token));
+      if (dup) return { returnId: dup.id, total: dup.total, replayed: true };
+    }
+    throw e;
+  }
+}
+
+export async function adjustStock(user: SessionUser, productId: number, delta: number, reason: string) {
+  if (!can(user.role, "stock.adjust")) throw new BizError("forbidden", "No tienes permiso para ajustar inventario.");
+  if (!Number.isInteger(delta) || delta === 0) throw new BizError("invalid", "La cantidad debe ser un entero distinto de cero.");
+  if (reason.trim().length < 3 || reason.length > 255) throw new BizError("invalid", "Escribe el motivo del ajuste.");
+  return db.transaction(async (tx) => {
+    const after = await moveStock(tx, { productId, delta, type: delta > 0 ? "adjust_in" : "adjust_out", userId: user.id, reason: reason.trim() });
+    await audit(tx, user, "stock_adjustment", "product", productId, `Ajuste ${delta > 0 ? "+" : ""}${delta} (queda ${after}): ${reason.trim()}`);
+    return { after };
+  });
+}
