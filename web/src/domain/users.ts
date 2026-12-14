@@ -93,6 +93,8 @@ export const PERMISSION_LABEL: Record<Permission, string> = {
   "product.price": "Cambiar precios de venta",
   "stock.adjust": "Ajustar inventario",
   "purchase.manage": "Registrar compras",
+  "expense.create": "Registrar gastos y pagos a proveedores (ve solo los suyos)",
+  "expense.review": "Ver todos los gastos y aprobarlos o rechazarlos",
   "report.view": "Ver reportes y resumen",
   "audit.view": "Ver la auditoría",
   "user.manage": "Gestionar usuarios y roles",

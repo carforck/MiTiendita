@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { login, logout, requireAction, setDevRole } from "@/server/auth";
-import { run } from "@/server/errors";
+import { BizError, run } from "@/server/errors";
 import { clientIp, LOCKED_MESSAGE, loginLimiter } from "@/server/rate-limit";
 import { checkout, createReturn, voidSale, adjustStock, type CheckoutInput, type ReturnInput } from "@/server/sales";
 import { cashInOut, closeCash, openCash } from "@/server/cash";
@@ -57,12 +57,15 @@ export async function returnAction(input: ReturnInput) {
   });
 }
 
-export async function openCashAction(amount: string) {
+export async function openCashAction(amount: string, fund?: string) {
   return run(async () => {
     const u = await requireAction("cash.operate");
     const c = toCents(amount);
-    if (c === null) throw new (await import("@/server/errors")).BizError("invalid", "Monto no válido.");
-    await openCash(u, c);
+    if (c === null) throw new BizError("invalid", "Monto no válido.");
+    // Fondo aparte opcional: vacío = sin fondo
+    const f = fund && fund.trim() ? toCents(fund) : 0;
+    if (f === null) throw new BizError("invalid", "El fondo aparte no es válido.");
+    await openCash(u, c, f);
     revalidatePath("/", "layout");
   });
 }
@@ -75,10 +78,11 @@ export async function cashMoveAction(type: "cash_in" | "cash_out", amount: strin
   });
 }
 
-export async function closeCashAction(counted: string, notes: string) {
+export async function closeCashAction(counted: string, notes: string, fundCounted?: string | null) {
   return run(async () => {
     const u = await requireAction("cash.operate");
-    const r = await closeCash(u, toCents(counted) ?? -1, notes);
+    const fc = fundCounted === undefined || fundCounted === null ? undefined : (toCents(fundCounted) ?? -1);
+    const r = await closeCash(u, toCents(counted) ?? -1, notes, fc);
     revalidatePath("/", "layout");
     return r;
   });

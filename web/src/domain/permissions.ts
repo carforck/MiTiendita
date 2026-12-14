@@ -11,6 +11,8 @@ export const PERMISSIONS = [
   "product.price",
   "stock.adjust",
   "purchase.manage",
+  "expense.create", // registrar gastos y pagos a proveedores (solo ve los suyos sin expense.review)
+  "expense.review", // ver todos los gastos, aprobarlos o rechazarlos
   "report.view",
   "audit.view",
   "user.manage",
@@ -20,7 +22,7 @@ export type Role = "admin" | "cajero" | "comprador";
 
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   admin: PERMISSIONS,
-  cajero: ["sale.create", "cash.operate"],
+  cajero: ["sale.create", "cash.operate", "expense.create"],
   comprador: ["product.manage", "purchase.manage", "stock.adjust"],
 };
 export const ROLE_LABEL: Record<Role, string> = { admin: "Administrador", cajero: "Cajero", comprador: "Comprador" };

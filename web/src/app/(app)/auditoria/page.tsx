@@ -1,5 +1,5 @@
 import { desc } from "drizzle-orm";
-import { Ban, DollarSign, KeyRound, LogIn, Pencil, Plus, RotateCcw, SlidersHorizontal, UserCog, Wallet, Truck, Factory } from "lucide-react";
+import { Ban, CircleCheck, CircleX, DollarSign, KeyRound, LogIn, Pencil, Plus, ReceiptText, RotateCcw, SlidersHorizontal, UserCog, Wallet, Truck, Factory } from "lucide-react";
 import { db, schema } from "@/db";
 import { requirePage } from "@/server/auth";
 import { Card, Empty, PageHeader } from "@/components/ui";
@@ -18,10 +18,10 @@ export default async function AuditoriaPage() {
         {rows.length === 0 ? <Empty title="Sin eventos todavía" /> : (
           <ul className="divide-y divide-line">
             {rows.map((r) => {
-              const I = r.entity === "sale_return" ? RotateCcw : r.entity === "purchase" ? Truck : r.entity === "supplier" && r.action === "create" ? Factory : ICON[r.action] ?? Plus;
+              const I = r.entity === "expense" ? (r.action === "approve" ? CircleCheck : r.action === "reject" ? CircleX : ReceiptText) : r.entity === "sale_return" ? RotateCcw : r.entity === "purchase" ? Truck : r.entity === "supplier" && r.action === "create" ? Factory : ICON[r.action] ?? Plus;
               return (
                 <li key={r.id} className="flex gap-3 px-5 py-3">
-                  <div className={`mt-0.5 grid size-8 shrink-0 place-items-center rounded-full ${r.action === "void" ? "bg-danger/12 text-danger" : r.entity === "sale_return" ? "bg-warn/15 text-warn" : "bg-accent-soft text-accent"}`}><I className="size-4" /></div>
+                  <div className={`mt-0.5 grid size-8 shrink-0 place-items-center rounded-full ${r.action === "void" || r.action === "reject" ? "bg-danger/12 text-danger" : r.entity === "expense" ? (r.action === "approve" ? "bg-ok/15 text-ok" : "bg-[#af52de]/12 text-[#8944ab]") : r.entity === "sale_return" ? "bg-warn/15 text-warn" : "bg-accent-soft text-accent"}`}><I className="size-4" /></div>
                   <div className="min-w-0 flex-1">
                     <div className="text-sm">{r.summary}</div>
                     <div className="text-xs text-ink-2">{r.userName} · {formatDateTime(r.createdAt)}</div>

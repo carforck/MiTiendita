@@ -18,7 +18,8 @@
     "postinstall": "node scripts/copy-zxing.mjs",
     "db:seed:carulla": "tsx --conditions=react-server --env-file=.env.local scripts/seed-carulla.ts",
     "db:seed:historia": "tsx --conditions=react-server --env-file=.env.local scripts/seed-historia.ts",
-    "lan:https": "node scripts/https-proxy.mjs"
+    "lan:https": "node scripts/https-proxy.mjs",
+    "db:seed:gastos": "tsx --conditions=react-server --env-file=.env.local scripts/seed-gastos.ts"
   },
   "dependencies": {
     "barcode-detector": "^3.2.6",

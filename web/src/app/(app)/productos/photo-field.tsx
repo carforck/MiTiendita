@@ -4,11 +4,11 @@ import { Camera, ImagePlus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui";
 import { IconTile } from "@/components/icons";
 
-/** Reduce la foto en el navegador (máx. 1024 px, JPEG) para subir rápido desde el celular. */
-async function shrink(file: File): Promise<Blob> {
+/** Reduce la foto en el navegador (máx. `max` px, JPEG) para subir rápido desde el celular. */
+export async function shrink(file: File, max = 1024): Promise<Blob> {
   const bmp = await createImageBitmap(file).catch(() => null);
   if (!bmp) return file; // formato que el navegador no decodifica: que decida el servidor
-  const k = Math.min(1, 1024 / Math.max(bmp.width, bmp.height));
+  const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(bmp.width * k);
   canvas.height = Math.round(bmp.height * k);

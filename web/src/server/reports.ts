@@ -87,7 +87,29 @@ export async function dashboardRange(userId: number | null, range: Range) {
     return { count: n(r.count), net, returns: n(r.ret), margin: net - (n(r.cost) - n(r.ret_cost)) };
   };
 
+  // Gastos del período: solo los aprobados restan a la utilidad. Los pagos a proveedores NO son gasto
+  // (pagan mercancía): se muestran aparte. Los rechazados no cuentan (quedan "a revisar").
+  const ownE = userId === null ? sql`true` : sql`e.user_id = ${userId}`;
+  const expenseTotals = async (A: ReturnType<typeof sql>, B: ReturnType<typeof sql>) => {
+    const [r] = await rows<{ approved: number; supplier_cash: number; supplier_rejected: number; supplier_other: number }>(sql`
+      select coalesce(sum(amount) filter (where kind='expense' and status='approved'),0) as approved,
+             coalesce(sum(amount) filter (where kind='supplier_payment' and paid_from in ('drawer','fund')),0) as supplier_cash,
+             coalesce(sum(amount) filter (where kind='supplier_payment' and status='rejected' and paid_from in ('drawer','fund')),0) as supplier_rejected,
+             coalesce(sum(amount) filter (where kind='supplier_payment' and status<>'rejected' and paid_from='other'),0) as supplier_other
+      from expenses e where e.created_at >= ${A} and e.created_at < ${B} and ${ownE}`);
+    return { approved: n(r.approved), supplierCash: n(r.supplier_cash), supplierRejected: n(r.supplier_rejected), supplierOther: n(r.supplier_other) };
+  };
+
   const hourLabel = (h: number) => `${h % 12 || 12}${h < 12 ? "a" : "p"}`;
+  const [curExp, prevExp, expByCat, [pendingRow]] = await Promise.all([
+    expenseTotals(curLo, curHi),
+    expenseTotals(prevLo, prevHi),
+    rows<{ category: string; total: number }>(sql`
+      select category, sum(amount) as total from expenses e
+      where kind='expense' and status='approved' and e.created_at >= ${curLo} and e.created_at < ${curHi} and ${ownE}
+      group by category order by total desc`),
+    rows<{ count: number; total: number }>(sql`select count(*) as count, coalesce(sum(amount),0) as total from expenses e where status='pending' and ${ownE}`),
+  ]);
   const [cur, prev, salesBy, retBy, byMethodRows, byChannelRows, byCategoryRows, byHourRows, topRows, low] = await Promise.all([
     totals(curLo, curHi),
     totals(prevLo, prevHi),
@@ -135,6 +157,13 @@ export async function dashboardRange(userId: number | null, range: Range) {
 
   return {
     range, from, to, days, cur, prev, series, byHour,
+    expenses: {
+      cur: curExp, prev: prevExp,
+      byCategory: expByCat.map((r) => ({ category: r.category, total: n(r.total) })),
+      pending: { count: n(pendingRow?.count), total: n(pendingRow?.total) },
+      profit: cur.margin - curExp.approved,
+      prevProfit: prev.margin - prevExp.approved,
+    },
     byMethod: byMethodRows.map((r) => ({ name: r.name, total: n(r.total) })),
     byChannel: byChannelRows.map((r) => ({ name: r.channel, total: n(r.total) })),
     byCategory: byCategoryRows.map((r) => ({ name: r.name, color: r.color, icon: r.icon, total: n(r.total) })),

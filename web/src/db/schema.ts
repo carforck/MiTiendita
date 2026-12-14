@@ -8,7 +8,10 @@ export const roleEnum = pgEnum("role", ["admin", "cajero", "comprador"]);
 export const methodKindEnum = pgEnum("method_kind", ["cash", "other"]);
 export const saleStatusEnum = pgEnum("sale_status", ["completed", "voided"]);
 export const stockMoveEnum = pgEnum("stock_move_type", ["sale", "sale_void", "return", "purchase", "adjust_in", "adjust_out", "initial"]);
-export const cashMoveEnum = pgEnum("cash_move_type", ["opening", "sale", "refund", "void", "cash_in", "cash_out"]);
+export const cashMoveEnum = pgEnum("cash_move_type", ["opening", "sale", "refund", "void", "cash_in", "cash_out", "expense"]);
+export const expenseKindEnum = pgEnum("expense_kind", ["expense", "supplier_payment"]);
+export const expenseStatusEnum = pgEnum("expense_status", ["pending", "approved", "rejected"]);
+export const paidFromEnum = pgEnum("paid_from", ["drawer", "fund", "other"]);
 
 export const users = pgTable("users", {
   id: serial("id").primaryKey(),
@@ -97,6 +100,11 @@ export const cashSessions = pgTable(
     counted: money("counted"),
     difference: money("difference"),
     notes: text("notes"),
+    // "Fondo aparte" para pagar proveedores: se entrega al abrir y se cuenta por separado al cerrar
+    fundOpening: money("fund_opening").notNull().default(0),
+    fundExpected: money("fund_expected"),
+    fundCounted: money("fund_counted"),
+    fundDifference: money("fund_difference"),
   },
   // un solo turno abierto por usuario
   (t) => [uniqueIndex("one_open_session_per_user").on(t.userId).where(sql`${t.closedAt} is null`)],
@@ -183,6 +191,50 @@ export const cashMoves = pgTable("cash_moves", {
   note: text("note"),
   userId: integer("user_id").notNull().references(() => users.id),
   createdAt: createdAt(),
+  // Bolsillo del efectivo: el cajón o el fondo aparte para proveedores (los movimientos viejos son del cajón)
+  pocket: text("pocket", { enum: ["drawer", "fund"] }).notNull().default("drawer"),
+  expenseId: integer("expense_id").references(() => expenses.id),
+});
+
+/**
+ * Gastos y pagos a proveedores hechos desde el mostrador. Quedan pendientes hasta que el admin los revise;
+ * si se rechazan, el movimiento de caja NO se revierte (el dinero ya salió): queda "a revisar".
+ */
+export const expenses = pgTable(
+  "expenses",
+  {
+    id: serial("id").primaryKey(),
+    kind: expenseKindEnum("kind").notNull(),
+    category: text("category").notNull(),
+    description: text("description").notNull(),
+    amount: money("amount").notNull(),
+    paidFrom: paidFromEnum("paid_from").notNull(),
+    sessionId: integer("session_id").references(() => cashSessions.id),
+    supplierId: integer("supplier_id").references(() => suppliers.id),
+    supplierName: text("supplier_name"), // copia histórica, o nombre libre si no está en la tabla
+    invoiceRef: text("invoice_ref"),
+    userId: integer("user_id").notNull().references(() => users.id),
+    status: expenseStatusEnum("status").notNull().default("pending"),
+    reviewedBy: integer("reviewed_by").references(() => users.id),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    reviewNote: text("review_note"),
+    imageAt: timestamp("image_at", { withTimezone: true }), // fecha del soporte; también versiona su URL
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("expense_amount_positive", sql`${t.amount} > 0`),
+    index("expenses_created_idx").on(t.createdAt),
+    index("expenses_status_idx").on(t.status),
+    index("expenses_session_idx").on(t.sessionId),
+  ],
+);
+
+/** Soporte (foto de la factura o recibo) del gasto, WebP reducida. */
+export const expenseImages = pgTable("expense_images", {
+  expenseId: integer("expense_id").primaryKey().references(() => expenses.id, { onDelete: "cascade" }),
+  mime: text("mime").notNull(),
+  data: bytea("data").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const suppliers = pgTable("suppliers", {

@@ -1,28 +1,16 @@
 import "server-only";
-import sharp from "sharp";
 import { eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { audit } from "./audit";
+import { toWebp } from "./image-processing";
 import { BizError } from "./errors";
 import type { SessionUser } from "./auth";
 
-const MAX_INPUT = 6 * 1024 * 1024; // 6 MB de entrada; se guarda reducida (~20-60 KB)
 export const IMAGE_SIZE = 480;
 
 /** Reduce y normaliza cualquier foto a WebP cuadrada sobre fondo blanco (como un catálogo). */
 export async function toProductWebp(input: Buffer): Promise<Buffer> {
-  if (input.length === 0) throw new BizError("imagen_vacia", "El archivo está vacío.");
-  if (input.length > MAX_INPUT) throw new BizError("imagen_grande", "La foto pesa más de 6 MB.");
-  try {
-    return await sharp(input, { failOn: "error", limitInputPixels: 40_000_000 })
-      .rotate() // respeta la orientación de la cámara del celular
-      .resize(IMAGE_SIZE, IMAGE_SIZE, { fit: "contain", background: "#ffffff", withoutEnlargement: false })
-      .flatten({ background: "#ffffff" })
-      .webp({ quality: 80 })
-      .toBuffer();
-  } catch {
-    throw new BizError("imagen_invalida", "El archivo no es una imagen válida (usa JPG, PNG o WebP).");
-  }
+  return toWebp(input, { size: IMAGE_SIZE, square: true });
 }
 
 /** Guarda (o reemplaza) la foto de un producto. */

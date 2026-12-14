@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import clsx from "clsx";
-import { ArrowRight, CalendarRange, Percent, Receipt, ShoppingBasket, TrendingUp } from "lucide-react";
+import { ArrowRight, CalendarRange, Factory, Hourglass, Percent, Receipt, ReceiptText, ShoppingBasket, TrendingUp, Wallet } from "lucide-react";
 import { IconTile, TINT } from "@/components/icons";
 import { requirePage } from "@/server/auth";
 import { Clock } from "@/components/clock";
 import { dashboardRange, RANGES, type Range } from "@/server/reports";
 import { can } from "@/domain/permissions";
+import { categoryLook } from "@/domain/expenses";
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { BarChart, Delta, ShareBars } from "@/components/charts";
 import { formatMoney, formatTime } from "@/lib/format";
@@ -59,6 +60,49 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
         <Kpi icon={<Tile c="blue"><Receipt className="size-4" /></Tile>} label="Transacciones" value={d.cur.count.toLocaleString("es-CO")} delta={<Delta cur={d.cur.count} prev={d.prev.count} label={vs} />}
           hint={range === "hoy" ? undefined : `${(d.cur.count / d.days).toLocaleString("es-CO", { maximumFractionDigits: 1 })} por día`} />
         <Kpi icon={<Tile c="orange"><ShoppingBasket className="size-4" /></Tile>} label="Ticket promedio" value={formatMoney(avg)} delta={<Delta cur={avg} prev={prevAvg} label={vs} />} />
+      </div>
+
+      {/* Gastos y utilidad: margen bruto − gastos aprobados. Los pagos a proveedores van aparte (pagan mercancía). */}
+      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <Card className="p-5">
+          <div className="flex items-center gap-2.5 text-[13px] font-medium text-ink-2"><Tile c="green"><Wallet className="size-4" /></Tile>Utilidad del período</div>
+          <div className={clsx("tabular mt-2 text-[26px] font-semibold tracking-tight", d.expenses.profit < 0 && "text-danger")}>{formatMoney(d.expenses.profit)}</div>
+          <div className="mt-1.5"><Delta cur={d.expenses.profit} prev={d.expenses.prevProfit} label={vs} /></div>
+          <dl className="tabular mt-3 space-y-1 border-t border-line pt-3 text-sm">
+            <div className="flex justify-between"><dt className="text-ink-2">Margen bruto</dt><dd>{formatMoney(d.cur.margin)}</dd></div>
+            <div className="flex justify-between"><dt className="text-ink-2">− Gastos aprobados</dt><dd className={d.expenses.cur.approved ? "text-danger" : undefined}>{formatMoney(d.expenses.cur.approved)}</dd></div>
+          </dl>
+          <p className="mt-2 text-xs text-ink-2">Los pagos a proveedores no se restan: son pago de mercancía.</p>
+        </Card>
+        <Card className="p-5">
+          <div className="mb-3 flex items-baseline justify-between gap-2">
+            <h2 className="flex items-center gap-2.5 text-sm font-semibold"><Tile c="purple"><ReceiptText className="size-4" /></Tile>Gastos del período</h2>
+            <span className="tabular text-sm font-semibold">{formatMoney(d.expenses.cur.approved)}</span>
+          </div>
+          {d.expenses.byCategory.length ? (
+            <ShareBars items={d.expenses.byCategory.map((c) => { const l = categoryLook("expense", c.category); return { name: l.label, total: c.total, color: l.color, icon: l.icon }; })} />
+          ) : <p className="text-sm text-ink-2">Sin gastos aprobados en el período.</p>}
+        </Card>
+        <div className="grid gap-4">
+          <Link href="/gastos?f=pendientes" className="block rounded-[var(--radius-card)] focus-visible:outline-2">
+            <Card className="h-full p-5 transition hover:bg-surface-2">
+              <div className="flex items-center gap-2.5 text-[13px] font-medium text-ink-2"><Tile c="amber"><Hourglass className="size-4" /></Tile>Pendientes por aprobar</div>
+              <div className="mt-2 flex items-baseline justify-between gap-2">
+                <span className="tabular text-[26px] font-semibold tracking-tight">{d.expenses.pending.count.toLocaleString("es-CO")}</span>
+                <span className="tabular text-sm text-ink-2">{formatMoney(d.expenses.pending.total)}</span>
+              </div>
+              <span className="mt-1 inline-flex items-center gap-1 text-xs text-accent">Revisar gastos <ArrowRight className="size-3" /></span>
+            </Card>
+          </Link>
+          <Card className="p-5">
+            <div className="flex items-center gap-2.5 text-[13px] font-medium text-ink-2"><Tile c="indigo"><Factory className="size-4" /></Tile>Pagado a proveedores desde caja</div>
+            <div className="tabular mt-2 text-[26px] font-semibold tracking-tight">{formatMoney(d.expenses.cur.supplierCash)}</div>
+            <div className="mt-1 text-xs text-ink-2">
+              Cajón y fondo aparte{d.expenses.cur.supplierRejected ? `, incluye ${formatMoney(d.expenses.cur.supplierRejected)} rechazados a revisar` : ""}
+              {d.expenses.cur.supplierOther ? ` · además ${formatMoney(d.expenses.cur.supplierOther)} por transferencia u otro` : ""}
+            </div>
+          </Card>
+        </div>
       </div>
 
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">

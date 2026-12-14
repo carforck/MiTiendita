@@ -4,6 +4,7 @@ import {
   Fish, Flame, Gift, GlassWater, Grape, Ham, Hamburger, IceCreamBowl, IceCreamCone, Landmark, Leaf, Lightbulb, Lollipop, Milk, Newspaper, Nut,
   Package, PawPrint, Pencil, Pill, Pizza, Popcorn, Popsicle, Salad, Sandwich, Scroll, ShoppingBasket, Smartphone, Snowflake, Soup, Sparkles,
   SprayCan, Sprout, Tag, Ticket, Toothbrush, WashingMachine, Wheat, Wine,
+  Factory, HandCoins, House, ReceiptText, ShoppingBag, TriangleAlert, Truck, Wrench, Zap,
   type LucideProps,
 } from "lucide-react";
 import clsx from "clsx";
@@ -21,6 +22,9 @@ const MAP = {
   fish: Fish, snowflake: Snowflake, bath: Bath, toothbrush: Toothbrush, "brush-cleaning": BrushCleaning, droplets: Droplets, pill: Pill,
   bandage: Bandage, baby: Baby, "paw-print": PawPrint, flame: Flame, battery: Battery, lightbulb: Lightbulb, cigarette: Cigarette,
   ticket: Ticket, newspaper: Newspaper, pencil: Pencil, gift: Gift, tag: Tag,
+  // Categorías de gastos y pagos a proveedores
+  zap: Zap, house: House, truck: Truck, "shopping-bag": ShoppingBag, "hand-coins": HandCoins, wrench: Wrench,
+  "triangle-alert": TriangleAlert, receipt: ReceiptText, factory: Factory,
 };
 export type IconName = keyof typeof MAP;
 // Todo ícono del catálogo (dominio) debe tener dibujo aquí: falla la compilación si falta alguno
