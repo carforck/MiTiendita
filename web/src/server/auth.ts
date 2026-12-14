@@ -36,17 +36,7 @@ export async function login(email: string, password: string): Promise<SessionUse
   // Compara siempre para no revelar si el correo existe por tiempo de respuesta
   const ok = await bcrypt.compare(password, u?.passwordHash ?? "$2b$10$invalidinvalidinvalidinvalidinvalidinvalidinvalidinva");
   if (!u || !ok || !u.active) return null;
-  const token = randomBytes(32).toString("base64url");
-  const expiresAt = new Date(Date.now() + SESSION_HOURS * 3600_000);
-  await db.insert(schema.sessions).values({ id: hash(token), userId: u.id, expiresAt });
-  (await cookies()).set(COOKIE, token, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-    expires: expiresAt,
-  });
-  return { id: u.id, name: u.name, email: u.email, role: u.role };
+  return startSession(u.id);
 }
 
 export async function logout() {
@@ -94,6 +84,52 @@ export async function requireAction(perm?: Permission): Promise<SessionUser> {
   if (!u) throw new BizError("unauthenticated", "Tu sesión expiró. Vuelve a iniciar sesión.");
   if (perm && !can(u.role, perm)) throw new BizError("forbidden", "No tienes permiso para esta acción.");
   return u;
+}
+
+/**
+ * MODO DEMO (DEMO_LOGIN=true): el login muestra un botón por rol que abre una sesión real
+ * del primer usuario activo de ese rol, sin contraseña. Sirve para mostrar la app publicada;
+ * quitar la variable antes de cargar datos reales (cualquiera con el enlace entra como admin).
+ */
+export const demoLogin = process.env.DEMO_LOGIN === "true";
+
+export async function loginAsRole(role: string): Promise<SessionUser> {
+  if (!demoLogin && !authDisabled) throw new BizError("forbidden", "El acceso de demostración está apagado.");
+  if (!ROLES.includes(role as Role)) throw new BizError("invalid", "Rol no válido.");
+  const [u] = await db
+    .select({ id: schema.users.id })
+    .from(schema.users)
+    .where(and(eq(schema.users.role, role as Role), eq(schema.users.active, true)))
+    .orderBy(schema.users.id)
+    .limit(1);
+  if (!u) throw new BizError("not_found", "No hay un usuario activo con ese rol.");
+  if (authDisabled) { await setDevRole(role); return (await currentUser())!; }
+  return startSession(u.id);
+}
+
+async function startSession(userId: number): Promise<SessionUser> {
+  const [u] = await db.select().from(schema.users).where(eq(schema.users.id, userId));
+  const token = randomBytes(32).toString("base64url");
+  const expiresAt = new Date(Date.now() + SESSION_HOURS * 3600_000);
+  await db.insert(schema.sessions).values({ id: hash(token), userId: u.id, expiresAt });
+  (await cookies()).set(COOKIE, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    expires: expiresAt,
+  });
+  return { id: u.id, name: u.name, email: u.email, role: u.role };
+}
+
+/** Deja en Auditoría la solicitud de ayuda con la contraseña, solo si la cuenta existe y está activa. */
+export async function requestPasswordHelp(email: string) {
+  const [u] = await db.select({ id: schema.users.id, name: schema.users.name, active: schema.users.active }).from(schema.users).where(eq(schema.users.email, email));
+  if (!u || !u.active) return;
+  await db.insert(schema.auditLog).values({
+    userId: null, userName: u.name, action: "password_help", entity: "user", entityId: u.id,
+    summary: `${u.name} pidió ayuda con su contraseña desde el login. Restablécela en Usuarios → Contraseña.`,
+  });
 }
 
 /** Solo en modo prueba: cambia el rol con el que se navega. */

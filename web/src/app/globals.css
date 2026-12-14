@@ -69,3 +69,10 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; }
 @keyframes scan-sweep { 0% { top: 6%; } 100% { top: 94%; } }
 .scan-sweep { top: 6%; animation: scan-sweep 1.8s ease-in-out infinite alternate; }
 @media (prefers-reduced-motion: reduce) { .scan-sweep { animation: none; top: 50%; } }
+
+/* Login: íconos que flotan y logo que respira */
+@keyframes login-float { 0%, 100% { translate: 0 0; } 50% { translate: 0 -6px; } }
+@keyframes login-pop { 0%, 100% { scale: 1; } 50% { scale: 1.04; } }
+.login-float { animation: login-float 3.2s ease-in-out infinite; }
+.login-pop { animation: login-pop 2.8s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .login-float, .login-pop { animation: none; } }

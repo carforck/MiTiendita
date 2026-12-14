@@ -2,9 +2,9 @@
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
-import { login, logout, requireAction, setDevRole } from "@/server/auth";
+import { login, loginAsRole, logout, requestPasswordHelp, requireAction, setDevRole } from "@/server/auth";
 import { BizError, run } from "@/server/errors";
-import { clientIp, LOCKED_MESSAGE, loginLimiter } from "@/server/rate-limit";
+import { clientIp, helpLimiter, LOCKED_MESSAGE, loginLimiter } from "@/server/rate-limit";
 import { checkout, createReturn, voidSale, adjustStock, type CheckoutInput, type ReturnInput } from "@/server/sales";
 import { cashInOut, closeCash, openCash } from "@/server/cash";
 import { toCents } from "@/domain/money";
@@ -18,6 +18,26 @@ export async function loginAction(_: unknown, fd: FormData) {
   if (!u) return { error: "Correo o contraseña incorrectos." };
   loginLimiter.success(email, ip);
   redirect(u.role === "cajero" ? "/pos" : "/");
+}
+
+/** Botones "Entrar como…" del login (DEMO_LOGIN=true o modo prueba local). */
+export async function demoLoginAction(role: string) {
+  const r = await run(() => loginAsRole(role));
+  if (!r.ok) return { error: r.message };
+  redirect(role === "cajero" ? "/pos" : role === "comprador" ? "/productos" : "/");
+}
+
+/**
+ * "¿Olvidaste tu contraseña?": no hay correo saliente, así que se deja la solicitud en Auditoría
+ * para que el admin la restablezca en Usuarios. La respuesta es siempre la misma (no revela si el correo existe).
+ */
+export async function passwordHelpAction(_: unknown, fd: FormData) {
+  const email = String(fd.get("email") ?? "").trim().toLowerCase().slice(0, 120);
+  const ip = clientIp(await headers());
+  if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) && helpLimiter.attempt(email, ip).allowed) {
+    await requestPasswordHelp(email);
+  }
+  return { sent: true };
 }
 
 export async function devRoleAction(role: string) {

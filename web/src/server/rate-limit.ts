@@ -114,8 +114,10 @@ export function createLoginLimiter(opts: LoginLimiterOptions = {}) {
 export type LoginLimiter = ReturnType<typeof createLoginLimiter>;
 
 /** Instancia compartida del proceso (sobrevive a recargas en caliente de `next dev`). */
-const g = globalThis as unknown as { mtLoginLimiter?: LoginLimiter };
+const g = globalThis as unknown as { mtLoginLimiter?: LoginLimiter; mtHelpLimiter?: LoginLimiter };
 export const loginLimiter: LoginLimiter = (g.mtLoginLimiter ??= createLoginLimiter());
+/** Solicitudes de "olvidé mi contraseña" (evita llenar la auditoría con spam). */
+export const helpLimiter: LoginLimiter = (g.mtHelpLimiter ??= createLoginLimiter());
 
 /** IP del cliente a partir de las cabeceras del proxy; valor fijo si no hay ninguna. */
 export function clientIp(h: { get(name: string): string | null }): string {
