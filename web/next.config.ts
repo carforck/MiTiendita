@@ -3,6 +3,8 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
+  // Abrir el servidor de desarrollo desde otros equipos de la red local (tablet, celular)
+  allowedDevOrigins: ["192.168.1.28", "10.42.0.1", "*.local"],
   // No registrar argumentos de Server Actions en la terminal (incluyen contraseñas)
   logging: { serverFunctions: false },
   partialPrefetching: true,

@@ -1,5 +1,6 @@
 "use client";
 import { useState, useTransition } from "react";
+import { MoneyInput } from "@/components/money-input";
 import { ArrowDownLeft, ArrowUpRight, Lock, Unlock } from "lucide-react";
 import { cashMoveAction, closeCashAction, openCashAction } from "@/app/actions";
 import { Button, Card, Input, Label, Stat } from "@/components/ui";
@@ -27,7 +28,7 @@ export function CashPanel({ session, moves, expected }: {
       <Card className="mx-auto max-w-md p-6">
         <form action={(fd) => act(() => openCashAction(String(fd.get("amount"))), "Caja abierta.")} className="space-y-4">
           <div className="flex items-center gap-3"><div className="grid size-10 place-items-center rounded-xl bg-accent-soft text-accent"><Unlock className="size-5" /></div><div><div className="font-semibold">Abrir turno</div><div className="text-sm text-ink-2">Cuenta el efectivo con el que empiezas.</div></div></div>
-          <div><Label htmlFor="amount">Fondo inicial</Label><Input id="amount" name="amount" inputMode="decimal" placeholder="100.000" required autoFocus className="tabular text-lg" /></div>
+          <div><Label htmlFor="amount">Fondo inicial</Label><MoneyInput id="amount" name="amount" placeholder="100.000" required autoFocus className="text-lg" /></div>
           {msg && <p className={msg.tone === "ok" ? "text-sm text-ok" : "text-sm text-danger"}>{msg.text}</p>}
           <Button size="lg" className="w-full" disabled={pending}>Abrir caja</Button>
         </form>
@@ -52,7 +53,7 @@ export function CashPanel({ session, moves, expected }: {
               <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-line py-2 has-checked:border-accent has-checked:bg-accent-soft has-checked:text-accent"><input type="radio" name="type" value="cash_in" defaultChecked className="sr-only" /><ArrowDownLeft className="size-4" /> Entrada</label>
               <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-line py-2 has-checked:border-danger has-checked:bg-danger/10 has-checked:text-danger"><input type="radio" name="type" value="cash_out" className="sr-only" /><ArrowUpRight className="size-4" /> Salida</label>
             </div>
-            <Input name="amount" inputMode="decimal" placeholder="Monto" required aria-label="Monto" className="tabular" />
+            <MoneyInput name="amount" placeholder="Monto" required aria-label="Monto" />
             <Input name="note" placeholder="Motivo (ej. pago a proveedor de pan)" required aria-label="Motivo" />
             <Button variant="secondary" className="w-full" disabled={pending}>Registrar</Button>
           </form>
@@ -64,7 +65,7 @@ export function CashPanel({ session, moves, expected }: {
             if (r.ok) setMsg({ tone: "ok", text: `Turno cerrado: ${r.data.status === "cuadra" ? "la caja cuadra" : `${r.data.status} de ${formatMoney(Math.abs(r.data.difference))}`}.` });
             return r.ok ? { ok: true } : r;
           }, "")} className="space-y-3">
-            <Input name="counted" inputMode="decimal" placeholder="Efectivo contado" required aria-label="Efectivo contado" className="tabular" />
+            <MoneyInput name="counted" placeholder="Efectivo contado" required aria-label="Efectivo contado" />
             <Input name="notes" placeholder="Observaciones (opcional)" aria-label="Observaciones" />
             <Button variant="danger" className="w-full" disabled={pending}>Cerrar caja</Button>
           </form>

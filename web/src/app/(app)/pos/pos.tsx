@@ -11,7 +11,8 @@ import Link from "next/link";
 import { checkoutAction } from "@/app/actions";
 import { Badge, Button, Input } from "@/components/ui";
 import { IconTile } from "@/components/icons";
-import { formatMoney, toCents } from "@/domain/money";
+import { formatMoney, formatTyping, toCents } from "@/domain/money";
+import { MoneyInput } from "@/components/money-input";
 
 type Product = { id: number; code: string; name: string; icon: string | null; price: number; stock: number; minStock: number; categoryId: number; imageUrl: string | null };
 type Method = { id: number; name: string; kind: "cash" | "other"; icon: string };
@@ -336,7 +337,7 @@ function PayDialog({ total, methods, canDiscount, tablet, onClose, onPay }: {
   const paid = Object.values(amounts).reduce((s, v) => s + (toCents(v || "0") ?? 0), 0);
   const change = Math.max(paid - due, 0);
   const missing = Math.max(due - paid, 0);
-  const set = (id: number, v: string) => setAmounts((a) => ({ ...a, [id]: v }));
+  const set = (id: number, v: string) => setAmounts((a) => ({ ...a, [id]: formatTyping(v, 0) }));
   const quick = [...new Set([due, ...[1000, 2000, 5000, 10000, 20000, 50000, 100000].map((b) => Math.ceil(due / (b * 100)) * b * 100)])].filter((v) => v >= due).sort((a, b) => a - b).slice(0, 4);
 
   const submit = () =>
@@ -361,19 +362,19 @@ function PayDialog({ total, methods, canDiscount, tablet, onClose, onPay }: {
         <div className="mt-5 space-y-2">
           {methods.map((m) => (
             <label key={m.id} onClick={() => setActive(m.id)} className={clsx("flex items-center gap-3 rounded-xl border pl-2.5 pr-3 transition", tablet && active === m.id ? "border-accent ring-4 ring-accent-soft" : amounts[m.id] ? "border-accent bg-accent-soft/50" : "border-line")}>
-              <IconTile name={m.icon} color={m.kind === "cash" ? "green" : m.name === "Tarjeta" ? "indigo" : m.name === "Nequi" ? "pink" : m.name === "Daviplata" ? "red" : "teal"} size="sm" />
+              <IconTile name={m.icon} color={m.kind === "cash" ? "green" : m.icon === "credit-card" ? "indigo" : "teal"} size="sm" />
               <span className="w-28 text-sm font-medium">{m.name}</span>
               <input
                 placeholder="0" value={amounts[m.id] ?? ""} onChange={(e) => set(m.id, e.target.value)}
                 className={clsx("tabular min-w-0 flex-1 bg-transparent text-right font-medium outline-none", tablet ? "h-14 text-[20px]" : "h-11 text-[17px]")} aria-label={`Monto en ${m.name}`}
-                autoFocus={!tablet && m.id === cashId} readOnly={tablet} inputMode={tablet ? "none" : "decimal"} onFocus={() => setActive(m.id)}
+                autoFocus={!tablet && m.id === cashId} readOnly={tablet} inputMode={tablet ? "none" : "numeric"} onFocus={() => setActive(m.id)}
               />
             </label>
           ))}
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
           {quick.map((v) => (
-            <button key={v} onClick={() => { setAmounts({ [cashId]: String(v / 100) }); setActive(cashId); }} className={clsx("tabular rounded-full border border-line font-medium hover:border-accent hover:text-accent", tablet ? "px-4 py-2.5 text-[15px]" : "px-3 py-1.5 text-[13px]")}>
+            <button key={v} onClick={() => { setAmounts({ [cashId]: formatTyping(String(Math.round(v / 100)), 0) }); setActive(cashId); }} className={clsx("tabular rounded-full border border-line font-medium hover:border-accent hover:text-accent", tablet ? "px-4 py-2.5 text-[15px]" : "px-3 py-1.5 text-[13px]")}>
               {v === due ? "Exacto" : formatMoney(v)}
             </button>
           ))}
@@ -381,7 +382,7 @@ function PayDialog({ total, methods, canDiscount, tablet, onClose, onPay }: {
         {canDiscount && (
           <label className="mt-3 flex items-center justify-between gap-3 text-sm text-ink-2">
             Descuento a la venta
-            <Input inputMode="decimal" value={discount} onChange={(e) => setDiscount(e.target.value)} placeholder="0" className="tabular h-9 w-36 text-right" />
+            <div className="w-40"><MoneyInput value={discount} onValue={setDiscount} placeholder="0" maxCents={total} className="h-9" aria-label="Descuento a la venta" /></div>
           </label>
         )}
 

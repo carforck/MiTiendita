@@ -1,85 +1,116 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowRight, CalendarDays, Percent, Receipt, TrendingUp } from "lucide-react";
+import clsx from "clsx";
+import { ArrowRight, CalendarRange, Percent, Receipt, ShoppingBasket, TrendingUp } from "lucide-react";
 import { IconTile, TINT } from "@/components/icons";
 import { requirePage } from "@/server/auth";
 import { Clock } from "@/components/clock";
-import { dashboard } from "@/server/reports";
+import { dashboardRange, RANGES, type Range } from "@/server/reports";
 import { can } from "@/domain/permissions";
-import { Badge, Card, PageHeader, Stat } from "@/components/ui";
+import { Badge, Card, PageHeader } from "@/components/ui";
+import { BarChart, Delta, ShareBars } from "@/components/charts";
 import { formatMoney, formatTime } from "@/lib/format";
 
 export const metadata = { title: "Resumen" };
-const METHOD_COLOR: Record<string, keyof typeof TINT> = { Efectivo: "green", Tarjeta: "indigo", Nequi: "pink", Daviplata: "red", Transferencia: "teal" };
+const METHOD_COLOR: Record<string, keyof typeof TINT> = { Efectivo: "green", "Datáfono": "indigo", Transferencia: "teal", Tarjeta: "indigo", Nequi: "pink", Daviplata: "red" };
+const dayShort = new Intl.DateTimeFormat("es-CO", { weekday: "short", timeZone: "UTC" });
+const dayLong = new Intl.DateTimeFormat("es-CO", { weekday: "long", day: "numeric", month: "short", timeZone: "UTC" });
+const dateFmt = new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "short", timeZone: "UTC" });
 
-const dayLabel = new Intl.DateTimeFormat("es-CO", { weekday: "short", timeZone: "UTC" });
-
-export default async function Dashboard() {
+export default async function Dashboard({ searchParams }: PageProps<"/">) {
   const user = await requirePage();
   if (!can(user.role, "report.view")) redirect(can(user.role, "sale.create") ? "/pos" : "/productos");
-  const d = await dashboard(can(user.role, "sale.view_all") ? null : user.id);
-  const max = Math.max(...d.series.map((s) => s.total), 1);
-  const methodTotal = d.byMethod.reduce((s, m) => s + m.total, 0);
+  const r = (await searchParams).r;
+  const range: Range = RANGES.some((x) => x.id === r) ? (r as Range) : "7d";
+  const d = await dashboardRange(can(user.role, "sale.view_all") ? null : user.id, range);
+  const vs = range === "hoy" ? "vs ayer" : `vs ${d.days} días anteriores`;
+  const avg = d.cur.count ? Math.round(d.cur.net / d.cur.count) : 0;
+  const prevAvg = d.prev.count ? Math.round(d.prev.net / d.prev.count) : 0;
+  const marginPct = d.cur.net ? d.cur.margin / d.cur.net : 0;
+  const period = range === "hoy" ? dayLong.format(new Date(d.to)) : `${dateFmt.format(new Date(d.from))} – ${dateFmt.format(new Date(d.to))}`;
+  const series = d.series.map((s) => range === "hoy" ? { ...s, title: `${s.label.replace("a", " a. m.").replace("p", " p. m.")}` } : {
+    ...s, label: range === "7d" ? dayShort.format(new Date(s.key)) : String(Number(s.key.slice(8))), title: dayLong.format(new Date(s.key)),
+  });
+  const best = d.series.reduce((b, s) => (s.total > b.total ? s : b), d.series[0]);
+  const peak = d.byHour.reduce((b, s) => (s.count > b.count ? s : b), d.byHour[0]);
 
   return (
     <div className="mx-auto max-w-6xl p-4 md:p-8">
-      <PageHeader title="Resumen" subtitle={`Hola, ${user.name.split(" ")[0]}. Así va la tienda hoy.`} actions={<Clock variant="hero" />} />
+      <PageHeader title="Resumen" subtitle={`Hola, ${user.name.split(" ")[0]}. Así va la tienda.`} actions={<Clock variant="hero" />} />
+
+      {/* Filtro de período: una sola fila sobre todas las gráficas */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <nav aria-label="Período" className="inline-grid grid-cols-4 rounded-xl bg-black/[0.05] p-1 text-sm">
+          {RANGES.map((x) => (
+            <Link key={x.id} href={x.id === "7d" ? "/" : `/?r=${x.id}`} scroll={false} aria-current={x.id === range ? "page" : undefined}
+              className={clsx("rounded-[9px] px-3.5 py-1.5 text-center font-medium transition", x.id === range ? "bg-surface shadow-sm" : "text-ink-2 hover:text-ink")}>
+              {x.label}
+            </Link>
+          ))}
+        </nav>
+        <span className="inline-flex items-center gap-1.5 text-sm text-ink-2 first-letter:uppercase"><CalendarRange className="size-4" /> {period}</span>
+      </div>
+
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label="Ventas netas hoy" value={formatMoney(d.today.net)} hint={d.today.returns ? `Incluye −${formatMoney(d.today.returns)} en devoluciones` : "Sin devoluciones"} icon={<Tile c="green"><TrendingUp className="size-4" /></Tile>} />
-        <Stat icon={<Tile c="indigo"><Percent className="size-4" /></Tile>} label="Margen bruto hoy" value={formatMoney(d.today.margin)} hint={d.today.net ? `${Math.round((d.today.margin / d.today.net) * 100)} % sobre ventas` : "—"} />
-        <Stat label="Transacciones hoy" value={d.today.count} hint={d.today.count ? `Ticket promedio ${formatMoney(Math.round(d.today.net / d.today.count))}` : "—"} icon={<Tile c="blue"><Receipt className="size-4" /></Tile>} />
-        <Stat icon={<Tile c="orange"><CalendarDays className="size-4" /></Tile>} label="Ventas netas del mes" value={formatMoney(d.month)} />
+        <Kpi icon={<Tile c="green"><TrendingUp className="size-4" /></Tile>} label="Ventas netas" value={formatMoney(d.cur.net)} delta={<Delta cur={d.cur.net} prev={d.prev.net} label={vs} />}
+          hint={d.cur.returns ? `Descontadas ${formatMoney(d.cur.returns)} en devoluciones` : undefined} />
+        <Kpi icon={<Tile c="indigo"><Percent className="size-4" /></Tile>} label="Margen bruto" value={formatMoney(d.cur.margin)} delta={<Delta cur={d.cur.margin} prev={d.prev.margin} label={vs} />}
+          hint={`${Math.round(marginPct * 100)} % sobre las ventas`} />
+        <Kpi icon={<Tile c="blue"><Receipt className="size-4" /></Tile>} label="Transacciones" value={d.cur.count.toLocaleString("es-CO")} delta={<Delta cur={d.cur.count} prev={d.prev.count} label={vs} />}
+          hint={range === "hoy" ? undefined : `${(d.cur.count / d.days).toLocaleString("es-CO", { maximumFractionDigits: 1 })} por día`} />
+        <Kpi icon={<Tile c="orange"><ShoppingBasket className="size-4" /></Tile>} label="Ticket promedio" value={formatMoney(avg)} delta={<Delta cur={avg} prev={prevAvg} label={vs} />} />
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-3">
+      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
         <Card className="p-5 lg:col-span-2">
-          <div className="mb-4 text-sm font-semibold">Últimos 7 días</div>
-          <div className="flex h-44 items-end gap-3" role="img" aria-label="Ventas netas por día de los últimos 7 días">
-            {d.series.map((s) => (
-              <div key={s.day} className="group relative flex h-full flex-1 flex-col items-center justify-end">
-                <div className="pointer-events-none absolute -top-1 z-10 hidden -translate-y-full whitespace-nowrap rounded-lg bg-ink px-2 py-1 text-xs text-bg group-hover:block tabular">{formatMoney(s.total)}</div>
-                <div className="w-full max-w-10 rounded-t-[4px] bg-accent transition group-hover:brightness-110" style={{ height: `${Math.max((Math.max(s.total, 0) / max) * 100, s.total > 0 ? 2 : 0)}%` }} />
-                <div className="mt-2 text-xs capitalize text-ink-2">{dayLabel.format(new Date(s.day))}</div>
-              </div>
-            ))}
+          <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-sm font-semibold">{range === "hoy" ? "Ventas netas por hora" : "Ventas netas por día"}</h2>
+            {best && best.total > 0 && <span className="text-xs text-ink-2">Mejor {range === "hoy" ? "hora" : "día"}: <b className="font-medium text-ink">{range === "hoy" ? series.find((s) => s.key === best.key)?.title : dayLong.format(new Date(best.key))}</b> · {formatMoney(best.total)}</span>}
           </div>
-          <ul className="sr-only">{d.series.map((s) => <li key={s.day}>{s.day}: {formatMoney(s.total)}</li>)}</ul>
+          <BarChart data={series} caption={`Ventas netas ${range === "hoy" ? "por hora de hoy" : `por día, ${period}`}`} height={220} />
         </Card>
         <Card className="p-5">
-          <div className="mb-4 text-sm font-semibold">Cobrado hoy por método</div>
-          <ul className="space-y-3">
-            {d.byMethod.map((m) => (
-              <li key={m.name}>
-                <div className="flex justify-between text-sm"><span>{m.name}</span><span className="tabular font-medium">{formatMoney(m.total)}</span></div>
-                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-line/60"><div className={`h-full rounded-full ${TINT[METHOD_COLOR[m.name] ?? "blue"].solid}`} style={{ width: `${methodTotal ? (m.total / methodTotal) * 100 : 0}%` }} /></div>
-              </li>
-            ))}
-          </ul>
+          <h2 className="mb-4 text-sm font-semibold">Cobrado por método</h2>
+          <ShareBars items={d.byMethod.map((m) => ({ name: m.name, total: m.total, color: METHOD_COLOR[m.name] ?? "blue" }))} />
         </Card>
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-3">
+      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
         <Card className="p-5">
-          <div className="mb-3 text-sm font-semibold">Más vendidos (30 días)</div>
+          <h2 className="mb-4 text-sm font-semibold">Ventas por categoría</h2>
+          {d.byCategory.length ? <ShareBars items={d.byCategory} /> : <p className="text-sm text-ink-2">Sin ventas en el período.</p>}
+        </Card>
+        <Card className="p-5">
+          <div className="mb-4 flex items-baseline justify-between gap-2">
+            <h2 className="text-sm font-semibold">Horas pico</h2>
+            {peak && peak.count > 0 && <span className="text-xs text-ink-2">Más clientes: <b className="font-medium text-ink">{peak.label.replace("a", " a. m.").replace("p", " p. m.")}</b></span>}
+          </div>
+          <BarChart data={d.byHour.map((h) => ({ ...h, title: `${h.label.replace("a", " a. m.").replace("p", " p. m.")} (${h.count} ventas)` }))} kind="count" unit="ventas/día" color="bg-[#5856d6]" height={150} maxLabels={5} caption="Promedio de ventas por día según la hora" />
+        </Card>
+        <Card className="p-5">
+          <h2 className="mb-3 text-sm font-semibold">Más vendidos</h2>
           {d.top.length === 0 ? <p className="text-sm text-ink-2">Aún no hay ventas.</p> : (
             <ol className="tabular space-y-2.5 text-sm">
               {d.top.map((t, i) => (
-                <li key={t.name} className="flex items-center gap-3"><span className="w-3 text-ink-3">{i + 1}</span><IconTile name={t.icon} color={t.color} size="sm" image={t.image} /><span className="flex-1 truncate">{t.name}</span><span className="text-ink-2">{t.qty} u</span><span className="w-24 text-right font-medium">{formatMoney(t.total)}</span></li>
+                <li key={t.id} className="flex items-center gap-3"><span className="w-3 text-ink-2">{i + 1}</span><IconTile name={t.icon} color={t.color} size="sm" image={t.image} /><span className="min-w-0 flex-1 truncate">{t.name}</span><span className="text-xs text-ink-2">{t.qty} u</span><span className="w-20 text-right font-medium">{formatMoney(t.total)}</span></li>
               ))}
             </ol>
           )}
         </Card>
-        <Card className="p-5">
-          <div className="mb-3 flex items-center justify-between text-sm font-semibold"><span>Stock bajo</span><Link href="/productos" className="text-xs font-normal text-accent">Ver todo</Link></div>
-          <ul className="space-y-2.5 text-sm">
+      </div>
+
+      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <Card className="p-5 lg:col-span-2">
+          <div className="mb-3 flex items-center justify-between text-sm font-semibold"><h2>Stock bajo</h2><Link href="/productos" className="text-xs font-normal text-accent">Ver todo</Link></div>
+          <ul className="grid gap-x-6 gap-y-2.5 text-sm sm:grid-cols-2">
             {d.lowStock.map((p) => (
-              <li key={p.id} className="flex items-center gap-3"><IconTile name={p.icon} color={p.color} size="sm" image={p.image} /><span className="flex-1 truncate">{p.name}</span>{p.stock === 0 ? <Badge tone="danger">Agotado</Badge> : <Badge tone="warn">{p.stock} / mín {p.minStock}</Badge>}</li>
+              <li key={p.id} className="flex items-center gap-3"><IconTile name={p.icon} color={p.color} size="sm" image={p.image} /><Link href={`/productos/${p.id}`} className="min-w-0 flex-1 truncate hover:underline">{p.name}</Link>{p.stock === 0 ? <Badge tone="danger">Agotado</Badge> : <Badge tone="warn">{p.stock} / mín {p.minStock}</Badge>}</li>
             ))}
             {d.lowStock.length === 0 && <li className="text-ink-2">Todo en orden.</li>}
           </ul>
         </Card>
         <Card className="p-5">
-          <div className="mb-3 flex items-center justify-between text-sm font-semibold"><span>Cajas abiertas</span><Link href="/caja" className="text-xs font-normal text-accent">Turnos</Link></div>
+          <div className="mb-3 flex items-center justify-between text-sm font-semibold"><h2>Cajas abiertas</h2><Link href="/caja" className="text-xs font-normal text-accent">Turnos</Link></div>
           <ul className="space-y-2 text-sm">
             {d.openCash.map((c) => <li key={c.id} className="flex justify-between"><span>{c.name}</span><span className="text-ink-2">desde {formatTime(c.openedAt)}</span></li>)}
             {d.openCash.length === 0 && <li className="text-ink-2">Ninguna caja abierta.</li>}
@@ -88,6 +119,17 @@ export default async function Dashboard() {
         </Card>
       </div>
     </div>
+  );
+}
+
+function Kpi({ icon, label, value, delta, hint }: { icon: React.ReactNode; label: string; value: string; delta: React.ReactNode; hint?: string }) {
+  return (
+    <Card className="p-5">
+      <div className="flex items-center gap-2.5 text-[13px] font-medium text-ink-2">{icon}{label}</div>
+      <div className="tabular mt-2 text-[26px] font-semibold tracking-tight">{value}</div>
+      <div className="mt-1.5">{delta}</div>
+      {hint && <div className="mt-1 text-xs text-ink-2">{hint}</div>}
+    </Card>
   );
 }
 

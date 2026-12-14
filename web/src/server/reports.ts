@@ -53,3 +53,100 @@ export async function dashboard(userId: number | null) {
     openCash: openCash.map((r) => ({ id: r.id, name: r.name, openedAt: new Date(r.opened_at) })),
   };
 }
+
+export type Range = "hoy" | "7d" | "30d" | "mes";
+export const RANGES: { id: Range; label: string }[] = [
+  { id: "hoy", label: "Hoy" }, { id: "7d", label: "7 días" }, { id: "30d", label: "30 días" }, { id: "mes", label: "Este mes" },
+];
+
+/**
+ * Tablero por período (fechas locales de Bogotá, ambos extremos incluidos) comparado con el período anterior
+ * de la misma duración. Ventas netas = ventas completadas − devoluciones registradas en el período.
+ */
+export async function dashboardRange(userId: number | null, range: Range) {
+  const own = userId === null ? sql`true` : sql`s.user_id = ${userId}`;
+  const today = sql`(now() at time zone ${TZ})::date`;
+  const start = range === "hoy" ? today : range === "7d" ? sql`(${today} - 6)` : range === "30d" ? sql`(${today} - 29)` : sql`(date_trunc('month', ${today})::date)`;
+  const [{ from, to, len }] = await rows<{ from: string; to: string; len: number }>(sql`select to_char(${start}, 'YYYY-MM-DD') as from, to_char(${today}, 'YYYY-MM-DD') as to, (${today} - ${start} + 1) as len`);
+  const days = n(len);
+  // Límites como timestamptz para que Postgres use el índice de created_at
+  const lo = (d: ReturnType<typeof sql>) => sql`((${d})::timestamp at time zone ${TZ})`;
+  const curLo = lo(sql`${from}::date`), curHi = lo(sql`${to}::date + 1`);
+  const prevLo = lo(sql`${from}::date - ${days}::int`), prevHi = curLo;
+  const local = (col: ReturnType<typeof sql>) => sql`(${col} at time zone ${TZ})`;
+
+  const totals = async (A: ReturnType<typeof sql>, B: ReturnType<typeof sql>) => {
+    const [r] = await rows<{ count: number; total: number; cost: number; ret: number; ret_cost: number }>(sql`
+      with sv as (select count(*) as count, coalesce(sum(total),0) as total, coalesce(sum(cost),0) as cost
+                  from sales s where s.status='completed' and s.created_at >= ${A} and s.created_at < ${B} and ${own}),
+           rt as (select coalesce(sum(ri.amount),0) as ret, coalesce(sum(ri.quantity * sl.unit_cost),0) as ret_cost
+                  from sale_returns r join sale_return_items ri on ri.return_id=r.id join sale_lines sl on sl.id=ri.sale_line_id join sales s on s.id=r.sale_id
+                  where r.created_at >= ${A} and r.created_at < ${B} and ${own})
+      select * from sv, rt`);
+    const net = n(r.total) - n(r.ret);
+    return { count: n(r.count), net, returns: n(r.ret), margin: net - (n(r.cost) - n(r.ret_cost)) };
+  };
+
+  const hourLabel = (h: number) => `${h % 12 || 12}${h < 12 ? "a" : "p"}`;
+  const [cur, prev, salesBy, retBy, byMethodRows, byCategoryRows, byHourRows, topRows, low] = await Promise.all([
+    totals(curLo, curHi),
+    totals(prevLo, prevHi),
+    // Ventas agrupadas por día o por hora (según el período)
+    rows<{ k: string; total: number; count: number }>(sql`
+      select ${range === "hoy" ? sql`extract(hour from ${local(sql`s.created_at`)})::int::text` : sql`to_char(${local(sql`s.created_at`)}, 'YYYY-MM-DD')`} as k, sum(total) as total, count(*) as count
+      from sales s where s.status='completed' and s.created_at >= ${curLo} and s.created_at < ${curHi} and ${own} group by 1`),
+    rows<{ k: string; total: number }>(sql`
+      select ${range === "hoy" ? sql`extract(hour from ${local(sql`r.created_at`)})::int::text` : sql`to_char(${local(sql`r.created_at`)}, 'YYYY-MM-DD')`} as k, sum(r.total) as total
+      from sale_returns r join sales s on s.id=r.sale_id where r.created_at >= ${curLo} and r.created_at < ${curHi} and ${own} group by 1`),
+    rows<{ name: string; total: number }>(sql`
+      select m.name, coalesce(x.total,0) as total from payment_methods m left join (
+        select p.method_id, sum(p.applied) as total from sale_payments p join sales s on s.id=p.sale_id
+        where s.status='completed' and s.created_at >= ${curLo} and s.created_at < ${curHi} and ${own} group by p.method_id
+      ) x on x.method_id=m.id order by total desc, m.id`),
+    rows<{ name: string; color: string; icon: string; total: number }>(sql`
+      select c.name, c.color, c.icon, sum(sl.net - sl.returned_amount) as total
+      from sales s join sale_lines sl on sl.sale_id=s.id join products p on p.id=sl.product_id join categories c on c.id=p.category_id
+      where s.status='completed' and s.created_at >= ${curLo} and s.created_at < ${curHi} and ${own}
+      group by c.id order by total desc`),
+    rows<{ h: number; count: number }>(sql`
+      select extract(hour from ${local(sql`s.created_at`)})::int as h, count(*) as count
+      from sales s where s.status='completed' and s.created_at >= ${curLo} and s.created_at < ${curHi} and ${own} group by 1`),
+    rows<{ id: number; image_at: string | null; name: string; icon: string; color: string; qty: number; total: number }>(sql`
+      select p.id, p.image_at, p.name, coalesce(p.icon, c.icon) as icon, c.color, sum(sl.quantity - sl.returned_qty) as qty, sum(sl.net - sl.returned_amount) as total
+      from sales s join sale_lines sl on sl.sale_id=s.id join products p on p.id=sl.product_id join categories c on c.id=p.category_id
+      where s.status='completed' and s.created_at >= ${curLo} and s.created_at < ${curHi} and ${own}
+      group by p.id, c.icon, c.color order by total desc limit 6`),
+    lowStockAndCash(),
+  ]);
+
+  const sBy = new Map(salesBy.map((r) => [r.k, r]));
+  const rBy = new Map(retBy.map((r) => [r.k, n(r.total)]));
+  const keys = range === "hoy"
+    ? Array.from({ length: 17 }, (_, i) => String(i + 6))
+    : Array.from({ length: days }, (_, i) => new Date(Date.parse(`${from}T00:00:00Z`) + i * 864e5).toISOString().slice(0, 10));
+  const series = keys.map((k) => ({ key: k, label: range === "hoy" ? hourLabel(Number(k)) : k, total: n(sBy.get(k)?.total) - (rBy.get(k) ?? 0), count: n(sBy.get(k)?.count) }));
+  const hBy = new Map(byHourRows.map((r) => [n(r.h), n(r.count)]));
+  const byHour = Array.from({ length: 17 }, (_, i) => i + 6).map((h) => ({ key: String(h), label: hourLabel(h), total: (hBy.get(h) ?? 0) / days, count: hBy.get(h) ?? 0 }));
+
+  return {
+    range, from, to, days, cur, prev, series, byHour,
+    byMethod: byMethodRows.map((r) => ({ name: r.name, total: n(r.total) })),
+    byCategory: byCategoryRows.map((r) => ({ name: r.name, color: r.color, icon: r.icon, total: n(r.total) })),
+    top: topRows.map((r) => ({ id: r.id, name: r.name, icon: r.icon, color: r.color, image: productImageUrl(r.id, r.image_at), qty: n(r.qty), total: n(r.total) })),
+    ...low,
+  };
+}
+
+async function lowStockAndCash() {
+  const [lowStock, openCash] = await Promise.all([
+    rows<{ id: number; image_at: string | null; name: string; stock: number; min_stock: number; icon: string; color: string }>(sql`
+      select p.id, p.image_at, p.name, p.stock, p.min_stock, coalesce(p.icon, c.icon) as icon, c.color
+      from products p join categories c on c.id=p.category_id where p.active and p.stock <= p.min_stock order by p.stock asc, p.name limit 8`),
+    rows<{ id: number; name: string; opened_at: string }>(sql`
+      select c.id, u.name, c.opened_at from cash_sessions c join users u on u.id=c.user_id where c.closed_at is null order by c.id`),
+  ]);
+  return {
+    lowStock: lowStock.map((r) => ({ id: r.id, name: r.name, image: productImageUrl(r.id, r.image_at), icon: r.icon, color: r.color, stock: n(r.stock), minStock: n(r.min_stock) })),
+    openCash: openCash.map((r) => ({ id: r.id, name: r.name, openedAt: new Date(r.opened_at) })),
+  };
+}

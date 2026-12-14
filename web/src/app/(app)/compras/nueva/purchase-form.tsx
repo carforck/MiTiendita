@@ -5,7 +5,7 @@ import { ArrowDown, ArrowRight, ArrowUp, Lock, Minus, PackagePlus, Plus, Search,
 import clsx from "clsx";
 import { Badge, Button, Card, Empty, Input, Label } from "@/components/ui";
 import { IconTile } from "@/components/icons";
-import { formatMoney, toCents } from "@/domain/money";
+import { formatMoney, formatTyping, toCents } from "@/domain/money";
 import { INVOICE_MIN_LEN, PURCHASE_MAX_QTY, buildPurchase, normalizeInvoiceRef, validQuantity, validUnitCost } from "@/domain/purchases";
 import { createPurchaseAction } from "../actions";
 import { Sheet } from "../sheet";
@@ -153,7 +153,7 @@ export function PurchaseForm({ suppliers: initialSuppliers, products }: { suppli
                           <div className="relative">
                             <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink-3">$</span>
                             <Input
-                              id={`c-${p.id}`} inputMode="decimal" value={l.cost} onChange={(e) => patch(p.id, { cost: e.target.value })} onFocus={(e) => e.currentTarget.select()}
+                              id={`c-${p.id}`} inputMode="decimal" value={l.cost} onChange={(e) => patch(p.id, { cost: formatTyping(e.target.value, 0) })} onFocus={(e) => e.currentTarget.select()}
                               aria-invalid={!l.costOk} aria-describedby={`cc-${p.id}`} className={clsx("tabular h-9 pl-6 text-right", !l.costOk && "border-danger")}
                             />
                           </div>

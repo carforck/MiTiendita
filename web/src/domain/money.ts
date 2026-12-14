@@ -42,12 +42,27 @@ export function fromCents(c: Cents): number {
   return c / 100;
 }
 
-const fmt = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", minimumFractionDigits: 0, maximumFractionDigits: 2 });
+const fmt = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", minimumFractionDigits: 0, maximumFractionDigits: 0 });
+/** Pesos colombianos sin centavos (se redondea al peso solo para mostrar). */
 export function formatMoney(c: Cents): string {
-  return fmt.format(c / 100);
+  return fmt.format(Math.round(c / 100));
 }
 
 /** Redondeo bancario no: mitad hacia arriba, sobre enteros. */
 export function mulDivRound(a: number, b: number, d: number): number {
   return Math.round((a * b) / d);
+}
+
+/**
+ * Formatea mientras se digita (es-CO): pone los puntos de miles solos y deja la coma para decimales.
+ * "12500" → "12.500"; "1234567,5" → "1.234.567,5"; "0012" → "12". Lo que devuelve, `toCents` lo lee igual.
+ */
+export function formatTyping(raw: string, decimals = 2): string {
+  const s = raw.replace(/[^\d,]/g, "");
+  const i = s.indexOf(",");
+  let int = (i === -1 ? s : s.slice(0, i)).replace(/^0+(?=\d)/, "").slice(0, 13);
+  const dec = i === -1 || decimals === 0 ? null : s.slice(i + 1).replace(/,/g, "").slice(0, decimals);
+  if (int === "" && dec !== null) int = "0";
+  const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return dec === null ? grouped : `${grouped},${dec}`;
 }

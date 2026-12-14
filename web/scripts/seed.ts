@@ -21,9 +21,7 @@ async function main() {
 
   await db.insert(schema.paymentMethods).values([
     { name: "Efectivo", kind: "cash", icon: "banknote" },
-    { name: "Tarjeta", kind: "other", icon: "credit-card" },
-    { name: "Nequi", kind: "other", icon: "smartphone" },
-    { name: "Daviplata", kind: "other", icon: "smartphone" },
+    { name: "Datáfono", kind: "other", icon: "credit-card" },
     { name: "Transferencia", kind: "other", icon: "landmark" },
   ]);
 

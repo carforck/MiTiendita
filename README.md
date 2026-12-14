@@ -23,6 +23,13 @@ Primera vez o para reiniciar datos: `npm run db:push && npm run db:seed`.
 público de carulla.com y busca foto para los productos de demo. Necesita `web/scripts/data/carulla.local.json`
 (no versionado). Las fotos son de terceros: solo para pruebas locales, no publicar.
 
+`npm run db:seed:historia` genera ~45 días de ventas, turnos y compras (con la lógica real de la app) para ver
+las gráficas del Resumen. Corre una sola vez; para repetir, `npm run db:seed` primero.
+
+## Moneda y pagos
+Pesos colombianos (COP) sin centavos. Los campos de dinero ponen los puntos de miles al digitar.
+Métodos de pago: Efectivo (único con vuelto), Datáfono y Transferencia.
+
 ## Código de barras y fotos
 - Pistola lectora: en Vender se puede escanear en cualquier momento (Enter al final), sin enfocar el buscador.
 - Cámara: botón de escáner en el buscador y en el código del producto. Requiere localhost o HTTPS.

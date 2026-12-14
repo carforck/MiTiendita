@@ -16,7 +16,8 @@
     "db:studio": "node --env-file=.env.local node_modules/.bin/drizzle-kit studio",
     "test:flujo": "npm run db:seed && tsx --conditions=react-server --env-file=.env.local scripts/flujo.ts",
     "postinstall": "node scripts/copy-zxing.mjs",
-    "db:seed:carulla": "tsx --conditions=react-server --env-file=.env.local scripts/seed-carulla.ts"
+    "db:seed:carulla": "tsx --conditions=react-server --env-file=.env.local scripts/seed-carulla.ts",
+    "db:seed:historia": "tsx --conditions=react-server --env-file=.env.local scripts/seed-historia.ts"
   },
   "dependencies": {
     "barcode-detector": "^3.2.6",

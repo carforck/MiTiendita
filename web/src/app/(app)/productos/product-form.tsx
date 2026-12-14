@@ -10,6 +10,7 @@ import { marginPct, priceWarnings, TAX_RATES, taxIncluded } from "@/domain/produ
 import { IconPicker } from "./pickers";
 import { createProductAction, removeProductImageAction, updateProductAction, uploadProductImageAction } from "./actions";
 import { PhotoField } from "./photo-field";
+import { MoneyInput as SharedMoneyInput } from "@/components/money-input";
 import { CameraScanner } from "@/components/barcode";
 
 export interface FormCategory { id: number; name: string; icon: string; color: string }
@@ -21,7 +22,7 @@ export interface FormProduct {
 
 /** Céntimos → texto editable en pesos ("6.500", "6.500,5"), que `toCents` vuelve a leer igual. */
 const pesos = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 2 });
-const toInput = (c: number) => pesos.format(c / 100);
+const toInput = (c: number) => pesos.format(Math.round(c / 100));
 
 export function ProductForm({ product, categories, canPrice, canAdjust }: {
   product?: FormProduct; categories: FormCategory[]; canPrice: boolean; canAdjust: boolean;
@@ -262,12 +263,9 @@ function Row({ label, value }: { label: string; value: string }) {
 
 function MoneyInput({ value, onChange, readOnly, ...p }: { id: string; value: string; onChange: (v: string) => void; readOnly?: boolean; required?: boolean }) {
   return (
-    <div className="relative">
-      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink-3">$</span>
-      <Input
-        {...p} value={value} onChange={(e) => onChange(e.target.value)} readOnly={readOnly} aria-readonly={readOnly} inputMode="decimal" autoComplete="off" placeholder="0"
-        className={clsx("tabular pl-7 text-right text-base font-medium", readOnly && "cursor-not-allowed bg-black/[0.03] text-ink-2 focus:ring-0")}
-      />
-    </div>
+    <SharedMoneyInput
+      {...p} value={value} onValue={onChange} readOnly={readOnly} aria-readonly={readOnly} placeholder="0"
+      className={clsx("text-base font-medium", readOnly && "cursor-not-allowed bg-black/[0.03] text-ink-2 focus:ring-0")}
+    />
   );
 }
