@@ -64,3 +64,8 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; }
 
 /* Tecla de atajo */
 .kbd { display: inline-block; min-width: 1.5em; padding: 0.05em 0.4em; border-radius: 6px; border: 1px solid var(--line); border-bottom-width: 2px; background: var(--surface); font: 500 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink); text-align: center; }
+
+/* Línea del escáner: recorre todo el cuadro de arriba abajo */
+@keyframes scan-sweep { 0% { top: 6%; } 100% { top: 94%; } }
+.scan-sweep { top: 6%; animation: scan-sweep 1.8s ease-in-out infinite alternate; }
+@media (prefers-reduced-motion: reduce) { .scan-sweep { animation: none; top: 50%; } }

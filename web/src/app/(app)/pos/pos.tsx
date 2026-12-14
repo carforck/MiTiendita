@@ -295,7 +295,7 @@ export function Pos(props: {
       )}
       {receipt && <ReceiptDialog r={receipt} cashier={props.cashier} onClose={() => { setReceipt(null); searchRef.current?.focus(); }} />}
       {help && <ShortcutsHelp onClose={() => { setHelp(false); searchRef.current?.focus(); }} />}
-      {scanning && <CameraScanner onClose={() => setScanning(false)} onDetected={(c) => { setScanning(false); onCode(c); }} />}
+      {scanning && <CameraScanner onClose={() => setScanning(false)} accept={(c) => (products.some((p) => p.code === c) ? null : `Código ${c} no registrado`)} onDetected={(c) => { setScanning(false); onCode(c); }} />}
       {flash && <div role="status" className="fixed left-1/2 top-6 z-50 -translate-x-1/2 rounded-full bg-ink px-4 py-2 text-sm text-bg shadow-lg">{flash}</div>}
     </div>
   );
