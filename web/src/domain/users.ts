@@ -98,6 +98,7 @@ export const PERMISSION_LABEL: Record<Permission, string> = {
   "report.view": "Ver reportes y resumen",
   "audit.view": "Ver la auditoría",
   "user.manage": "Gestionar usuarios y roles",
+  "settings.manage": "Configurar métodos de pago y ajustes de la tienda",
 };
 
 export function permissionMatrix(): { role: Role; granted: Permission[]; denied: Permission[] }[] {

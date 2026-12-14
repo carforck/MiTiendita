@@ -8,7 +8,7 @@ import { IconTile } from "@/components/icons";
 import { formatMoney, formatTyping, toCents } from "@/domain/money";
 import { INVOICE_MIN_LEN, PURCHASE_MAX_QTY, buildPurchase, normalizeInvoiceRef, validQuantity, validUnitCost } from "@/domain/purchases";
 import { createPurchaseAction } from "../actions";
-import { Sheet } from "../sheet";
+import { Sheet } from "@/components/sheet";
 import { SupplierDialog, type SupplierRow } from "../supplier-form";
 
 export interface ProductOption { id: number; code: string; name: string; cost: number; stock: number; icon: string; color: string; category: string }

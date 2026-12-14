@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import clsx from "clsx";
-import { BarChart3, Boxes, ClipboardList, Ellipsis, LayoutGrid, LogOut, Receipt, ReceiptText, ShieldCheck, ShoppingBag, Store, Truck, UserCog, Users, Wallet, X } from "lucide-react";
+import { BarChart3, Boxes, ClipboardList, Ellipsis, LayoutGrid, LogOut, Receipt, ReceiptText, ShieldCheck, ShoppingBag, Store, Truck, UserCog, Users, Wallet, X, CreditCard } from "lucide-react";
 import type { Permission, Role } from "@/domain/permissions";
 import { ROLE_LABEL, can } from "@/domain/permissions";
 import { devRoleAction, logoutAction } from "@/app/actions";
@@ -36,6 +36,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
     items: [
       { href: "/auditoria", label: "Auditoría", icon: ShieldCheck, color: "purple", perm: "audit.view" },
       { href: "/usuarios", label: "Usuarios", icon: UserCog, color: "gray", perm: "user.manage" },
+      { href: "/metodos-pago", label: "Métodos de pago", icon: CreditCard, color: "indigo", perm: "settings.manage" },
     ],
   },
 ];

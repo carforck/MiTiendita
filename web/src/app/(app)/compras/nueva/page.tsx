@@ -9,7 +9,7 @@ export const metadata = { title: "Nueva compra" };
 
 export default async function NuevaCompraPage() {
   await requirePage("purchase.manage");
-  const [suppliers, products] = await Promise.all([listSuppliers(), purchasableProducts()]);
+  const [suppliers, products] = await Promise.all([listSuppliers().then((r) => r.filter((s) => s.active)), purchasableProducts()]);
   return (
     <div className="mx-auto max-w-6xl p-4 md:p-8">
       <Link href="/compras" className="mb-3 inline-flex items-center gap-1 text-sm text-accent"><ChevronLeft className="size-4" /> Compras</Link>

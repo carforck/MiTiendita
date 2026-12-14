@@ -10,6 +10,7 @@ import { tint } from "@/components/icons";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { CustomerAvatar } from "../avatar";
 import { EditCustomerButton } from "../buttons";
+import { RecordActions } from "@/components/record-actions";
 
 export const metadata = { title: "Cliente" };
 
@@ -33,10 +34,15 @@ export default async function ClientePage({ params }: PageProps<"/clientes/[id]"
           <CustomerAvatar id={c.id} name={c.name} size="lg" />
           <div className="min-w-0 flex-1">
             <h1 className="text-[22px] font-semibold leading-tight tracking-tight [overflow-wrap:anywhere] md:text-[28px]">{c.name}</h1>
-            <p className="mt-0.5 text-sm text-ink-2">Cliente desde {dateFmt.format(c.createdAt)}</p>
+            <p className="mt-0.5 text-sm text-ink-2">Cliente desde {dateFmt.format(c.createdAt)} {!c.active && <Badge>Inactivo</Badge>}</p>
           </div>
           <EditCustomerButton customer={{ id: c.id, name: c.name, docId: c.docId, phone: c.phone, email: c.email }} />
         </div>
+        {can(user.role, "sale.view_all") && (
+          <div className="mt-4 flex justify-end border-t border-line pt-4">
+            <RecordActions entity="customer" id={c.id} name={c.name} active={c.active} after="/clientes" />
+          </div>
+        )}
         <dl className="mt-5 grid gap-2 border-t border-line pt-4 sm:grid-cols-3">
           <Detail icon={<IdCard className="size-4" />} label="Documento" value={c.docId} />
           <Detail icon={<Phone className="size-4" />} label="Celular" value={c.phone} href={c.phone ? `tel:${c.phone}` : undefined} />

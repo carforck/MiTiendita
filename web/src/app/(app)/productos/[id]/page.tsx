@@ -5,6 +5,7 @@ import { requirePage } from "@/server/auth";
 import { can } from "@/domain/permissions";
 import { getProduct, listCategories, productMovements } from "@/server/products";
 import { Badge, Card, Empty, PageHeader } from "@/components/ui";
+import { RecordActions } from "@/components/record-actions";
 import { IconTile } from "@/components/icons";
 import { formatDateTime } from "@/lib/format";
 import { productImageUrl } from "@/lib/images";
@@ -37,12 +38,13 @@ export default async function ProductoPage({ params }: PageProps<"/productos/[id
           <PageHeader
             title={product.name}
             subtitle={<>{product.code} · {cat?.name} {!product.active && <Badge>Inactivo</Badge>}</>}
+            actions={<RecordActions entity="product" id={product.id} name={product.name} active={product.active} after="/productos" />}
           />
         </div>
       </div>
       <ProductForm
         product={{ id: product.id, code: product.code, name: product.name, categoryId: product.categoryId, icon: product.icon, price: product.price, cost: product.cost, taxRate: product.taxRate, minStock: product.minStock, active: product.active, stock: product.stock, imageUrl: productImageUrl(product.id, product.imageAt) }}
-        categories={categories.map(({ id, name, icon, color }) => ({ id, name, icon, color }))}
+        categories={categories.filter((c) => c.active || c.id === product.categoryId).map(({ id, name, icon, color }) => ({ id, name, icon, color }))}
         canPrice={can(user.role, "product.price")} canAdjust={canAdjust}
       />
 

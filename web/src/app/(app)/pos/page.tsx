@@ -16,9 +16,9 @@ export default async function PosPage() {
       .from(schema.products)
       .where(eq(schema.products.active, true))
       .orderBy(asc(schema.products.name)),
-    db.select().from(schema.categories).orderBy(asc(schema.categories.id)),
+    db.select().from(schema.categories).where(eq(schema.categories.active, true)).orderBy(asc(schema.categories.id)),
     db.select().from(schema.paymentMethods).where(eq(schema.paymentMethods.active, true)).orderBy(asc(schema.paymentMethods.id)),
-    db.select({ id: schema.customers.id, name: schema.customers.name, docId: schema.customers.docId }).from(schema.customers).orderBy(asc(schema.customers.name)),
+    db.select({ id: schema.customers.id, name: schema.customers.name, docId: schema.customers.docId }).from(schema.customers).where(eq(schema.customers.active, true)).orderBy(asc(schema.customers.name)),
     openSessionOf(user.id),
   ]);
   return (

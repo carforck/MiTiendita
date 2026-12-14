@@ -2,7 +2,7 @@
 import clsx from "clsx";
 import { Delete } from "lucide-react";
 
-/** Teclado numérico táctil (modo tablet). Trabaja sobre un texto de dígitos en pesos. */
+/** Teclado numérico táctil (modo tablet). Trabaja sobre un texto de dígitos en pesos; convive con el teclado físico. */
 export function Keypad({ value, onChange, className }: { value: string; onChange: (v: string) => void; className?: string }) {
   const press = (k: string) => {
     if (k === "C") return onChange("");
@@ -17,6 +17,7 @@ export function Keypad({ value, onChange, className }: { value: string; onChange
           key={k}
           type="button"
           onClick={() => press(k)}
+          onPointerDown={(e) => e.preventDefault()} // no robar el foco: el teclado físico sigue escribiendo en el campo
           onContextMenu={(e) => { if (k === "⌫") { e.preventDefault(); press("C"); } }}
           aria-label={k === "⌫" ? "Borrar (mantén para limpiar)" : k}
           className="tabular grid h-14 place-items-center rounded-2xl bg-surface-2 text-[22px] font-medium text-ink ring-1 ring-line transition active:scale-95 active:bg-line/60"

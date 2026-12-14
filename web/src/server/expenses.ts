@@ -163,7 +163,7 @@ export async function readExpenseImage(user: SessionUser, id: number) {
 
 /** Proveedores para el selector del pago. */
 export async function supplierOptions() {
-  return db.select({ id: schema.suppliers.id, name: schema.suppliers.name, company: schema.suppliers.company }).from(schema.suppliers).orderBy(schema.suppliers.name);
+  return db.select({ id: schema.suppliers.id, name: schema.suppliers.name, company: schema.suppliers.company }).from(schema.suppliers).where(eq(schema.suppliers.active, true)).orderBy(schema.suppliers.name);
 }
 
 /** Lo que el formulario necesita saber del turno del usuario: si hay turno, fondo aparte y disponible por bolsillo. */

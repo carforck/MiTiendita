@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import clsx from "clsx";
 import { ArrowLeftRight, Camera, Factory, ImagePlus, Info, Landmark, PiggyBank, Plus, ReceiptText, Trash2, Wallet } from "lucide-react";
-import { Sheet } from "../compras/sheet";
+import { Sheet } from "@/components/sheet";
 import { shrink } from "../productos/photo-field";
 import { createExpenseAction } from "./actions";
 import { MoneyInput } from "@/components/money-input";

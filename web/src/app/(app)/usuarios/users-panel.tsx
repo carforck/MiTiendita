@@ -21,6 +21,8 @@ export interface UserItem {
 
 type Mode = { kind: "create" } | { kind: "edit"; user: UserItem } | { kind: "password"; user: UserItem };
 
+import { RecordActions } from "@/components/record-actions";
+
 export function UsersPanel({ users, meId, header }: { users: UserItem[]; meId: number; header: ReactNode }) {
   const [mode, setMode] = useState<Mode | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -64,6 +66,7 @@ export function UsersPanel({ users, meId, header }: { users: UserItem[]; meId: n
                   <Button variant="ghost" size="sm" onClick={() => { setNotice(null); setMode({ kind: "password", user: u }); }} aria-label={`Restablecer contraseña de ${u.name}`}>
                     <KeyRound className="size-4" /><span className="hidden sm:inline">Contraseña</span>
                   </Button>
+                  {u.id !== meId && <RecordActions entity="user" id={u.id} name={u.name} active={u.active} compact />}
                 </div>
                 <div className="w-full pl-14 text-xs text-ink-3 md:hidden">Alta: {u.createdAt}</div>
               </li>

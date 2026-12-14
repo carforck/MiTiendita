@@ -29,6 +29,7 @@ Usuarios de prueba (solo local, creados por `npm run db:seed`):
 | Kardex `/inventario` | ✅ | ❌ | ✅ |
 | Auditoría `/auditoria` | ✅ | ❌ | ❌ |
 | Usuarios `/usuarios` | ✅ | ❌ | ❌ |
+| Métodos de pago `/metodos-pago` | ✅ | ❌ | ❌ |
 
 ## Acciones
 
@@ -47,6 +48,7 @@ Usuarios de prueba (solo local, creados por `npm run db:seed`):
 | Ver reportes | `report.view` | ✅ | ❌ | ❌ |
 | Ver auditoría | `audit.view` | ✅ | ❌ | ❌ |
 | Gestionar usuarios (siempre queda al menos un admin activo) | `user.manage` | ✅ | ❌ | ❌ |
+| Configurar métodos de pago y sus canales | `settings.manage` | ✅ | ❌ | ❌ |
 
 ## Diferencias frente al sistema PHP original (por la auditoría)
 
@@ -57,3 +59,13 @@ Usuarios de prueba (solo local, creados por `npm run db:seed`):
 - Las compras registradas **no se editan ni se borran**; una factura no se puede registrar dos veces para el mismo proveedor.
 
 Para revisar: ¿alguna de estas restricciones es demasiado estricta para la operación real de la tienda?
+
+## Eliminar y desactivar
+
+Productos, categorías, proveedores, clientes, usuarios y métodos de pago tienen **Eliminar** y **Desactivar / Reactivar**.
+
+- **Eliminar** borra de verdad solo si el registro nunca se usó. Si tiene historial (ventas, compras, pagos, movimientos…), la app muestra cuántos y ofrece **Desactivar**.
+- **Desactivado** deja de aparecer al vender, comprar y en los selectores; el historial se conserva y se puede reactivar.
+- Quién puede hacerlo: productos y categorías → `product.manage`; proveedores → `purchase.manage`; clientes → solo admin (el cajero crea y edita, no borra); usuarios → `user.manage`; métodos de pago → `settings.manage`.
+- Reglas fijas: el efectivo no se elimina ni desactiva (es el único que da vuelto); debe quedar al menos un método activo y al menos un admin activo; nadie se elimina a sí mismo.
+- Todo queda en Auditoría (eliminar guarda una copia del registro, sin contraseñas).

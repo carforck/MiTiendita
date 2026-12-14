@@ -52,7 +52,7 @@ function isUniqueViolation(e: unknown): boolean {
 }
 const EMAIL_TAKEN = () => new BizError("email_taken", "Ya existe un usuario con ese correo.", { field: "email" });
 
-async function lockUsers(tx: Tx) {
+export async function lockUsers(tx: Tx) {
   await tx.execute(sql`select pg_advisory_xact_lock(${USERS_LOCK})`);
 }
 
@@ -65,7 +65,7 @@ async function emailTaken(tx: Tx, email: string, exceptId?: number) {
   return !!r;
 }
 
-async function activeAdmins(tx: Tx): Promise<number> {
+export async function activeAdmins(tx: Tx): Promise<number> {
   const [r] = await tx
     .select({ n: sql<number>`count(*)::int` })
     .from(schema.users)

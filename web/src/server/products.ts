@@ -196,7 +196,7 @@ export async function saveCategory(user: SessionUser, id: number | null, p: Cate
 
 export async function listCategories() {
   return db
-    .select({ id: schema.categories.id, name: schema.categories.name, icon: schema.categories.icon, color: schema.categories.color, products: sql<number>`count(${schema.products.id})::int` })
+    .select({ id: schema.categories.id, name: schema.categories.name, icon: schema.categories.icon, color: schema.categories.color, active: schema.categories.active, products: sql<number>`count(${schema.products.id})::int` })
     .from(schema.categories)
     .leftJoin(schema.products, eq(schema.products.categoryId, schema.categories.id))
     .groupBy(schema.categories.id)

@@ -3,7 +3,7 @@ import { useState, useTransition } from "react";
 import { Button, Input, Label } from "@/components/ui";
 import { normalizeSupplier, SUPPLIER_ERROR_MSG } from "@/domain/purchases";
 import { createSupplierAction, updateSupplierAction } from "./actions";
-import { Sheet } from "./sheet";
+import { Sheet } from "@/components/sheet";
 
 export interface SupplierRow { id: number; name: string; company: string | null; phone: string | null; email: string | null }
 

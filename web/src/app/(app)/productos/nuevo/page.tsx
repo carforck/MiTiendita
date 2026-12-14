@@ -16,7 +16,7 @@ export default async function NuevoProductoPage() {
       <Link href="/productos" className="mb-3 inline-flex items-center gap-1 text-sm text-accent"><ChevronLeft className="size-4" /> Productos</Link>
       <PageHeader title="Nuevo producto" subtitle="Escanea el código de barras o escríbelo. El stock inicial queda en el kardex." />
       <ProductForm
-        categories={categories.map(({ id, name, icon, color }) => ({ id, name, icon, color }))}
+        categories={categories.filter((c) => c.active).map(({ id, name, icon, color }) => ({ id, name, icon, color }))}
         canPrice={can(user.role, "product.price")} canAdjust={can(user.role, "stock.adjust")}
       />
     </div>

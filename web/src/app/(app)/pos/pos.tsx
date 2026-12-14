@@ -104,6 +104,25 @@ export function Pos(props: {
   };
   useScannerGun(onCode, !paying && !receipt);
 
+  // Teclado físico sin foco en un campo (p. ej. tras tocar un producto con el mouse):
+  // +/−/Supr manejan la línea activa y cualquier otra tecla imprimible va al buscador.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (paying || receipt || help || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+      const t = e.target as HTMLElement;
+      if (t.closest("input, textarea, select, [contenteditable=true], [role=dialog]")) return;
+      const line = activeLine === null ? undefined : lines.find((l) => l.productId === activeLine);
+      if (line && (e.key === "+" || e.key === "-" || e.key === "Delete")) {
+        e.preventDefault();
+        setQty(line.productId, e.key === "+" ? line.quantity + 1 : e.key === "-" ? line.quantity - 1 : 0);
+        return;
+      }
+      if (e.key.length === 1 || e.key === "Backspace") searchRef.current?.focus(); // el carácter cae en el buscador
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return products.filter((p) => (cat === null || p.categoryId === cat) && (!q || p.name.toLowerCase().includes(q) || p.code.includes(q)));
@@ -436,7 +455,7 @@ function PayDialog({ total, methods, canDiscount, tablet, onClose, onPay }: {
               <input
                 placeholder="0" value={amounts[m.id] ?? ""} onChange={(e) => set(m.id, e.target.value)}
                 className={clsx("tabular min-w-0 flex-1 bg-transparent text-right font-medium outline-none", tablet ? "h-14 text-[20px]" : "h-11 text-[17px]")} aria-label={`Monto en ${m.name}`}
-                autoFocus={!tablet && m.id === cashId} readOnly={tablet} inputMode={tablet ? "none" : "numeric"} onFocus={() => setActive(m.id)}
+                autoFocus={m.id === cashId} inputMode={tablet ? "none" : "numeric"} onFocus={() => setActive(m.id)}
                 ref={(el) => { refs.current[m.id] = el; }}
                 onKeyDown={(e) => {
                   if (e.key === "ArrowDown") { e.preventDefault(); focusMethod(i + 1); }

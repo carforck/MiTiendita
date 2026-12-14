@@ -3,7 +3,7 @@ import { ChevronRight, SearchX, Users } from "lucide-react";
 import { requirePage } from "@/server/auth";
 import { listCustomers } from "@/server/customers";
 import { can } from "@/domain/permissions";
-import { Card, Empty, PageHeader } from "@/components/ui";
+import { Badge, Card, Empty, PageHeader } from "@/components/ui";
 import { formatMoney } from "@/lib/format";
 import { CustomerAvatar } from "./avatar";
 import { NewCustomerButton } from "./buttons";
@@ -45,7 +45,7 @@ export default async function ClientesPage({ searchParams }: PageProps<"/cliente
                   <Link href={`/clientes/${c.id}`} className="flex items-center gap-3 px-4 py-3 transition active:bg-surface-2">
                     <CustomerAvatar id={c.id} name={c.name} />
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-[15px] font-medium">{c.name}</div>
+                      <div className="flex items-center gap-2"><span className="truncate text-[15px] font-medium">{c.name}</span>{!c.active && <Badge>Inactivo</Badge>}</div>
                       <div className="tabular truncate text-[13px] text-ink-2">{[c.docId, c.phone].filter(Boolean).join(" · ") || "Sin documento"}</div>
                     </div>
                     <div className="text-right">
@@ -82,7 +82,7 @@ export default async function ClientesPage({ searchParams }: PageProps<"/cliente
                         <CustomerAvatar id={c.id} name={c.name} size="sm" />
                         <div className="min-w-0">
                           {/* El enlace cubre toda la fila */}
-                          <Link href={`/clientes/${c.id}`} className="font-medium after:absolute after:inset-0 focus-visible:outline-none">{c.name}</Link>
+                          <Link href={`/clientes/${c.id}`} className="font-medium after:absolute after:inset-0 focus-visible:outline-none">{c.name}</Link>{!c.active && <> <Badge>Inactivo</Badge></>}
                           {c.email && <div className="truncate text-xs text-ink-2">{c.email}</div>}
                         </div>
                       </div>

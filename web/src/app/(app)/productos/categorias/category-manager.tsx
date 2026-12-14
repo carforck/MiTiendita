@@ -5,9 +5,11 @@ import { Button, Card, Input, Label } from "@/components/ui";
 import { IconTile, type Tint } from "@/components/icons";
 import { ColorPicker, IconPicker } from "../pickers";
 import { saveCategoryAction } from "../actions";
+import { RecordActions } from "@/components/record-actions";
+import { Badge } from "@/components/ui";
 
-interface Cat { id: number; name: string; icon: string; color: string; products: number }
-type Draft = { id: number | null; name: string; icon: string; color: string };
+interface Cat { id: number; name: string; icon: string; color: string; active: boolean; products: number }
+type Draft = { id: number | null; name: string; icon: string; color: string; active?: boolean };
 
 export function CategoryManager({ categories }: { categories: Cat[] }) {
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -20,11 +22,11 @@ export function CategoryManager({ categories }: { categories: Cat[] }) {
         <ul className="divide-y divide-line">
           {categories.map((c) => (
             <li key={c.id}>
-              <button type="button" onClick={() => setDraft({ id: c.id, name: c.name, icon: c.icon, color: c.color })}
-                className="flex w-full items-center gap-3 px-5 py-3 text-left transition hover:bg-surface-2" aria-label={`Editar categoría ${c.name}`}>
+              <button type="button" onClick={() => setDraft({ id: c.id, name: c.name, icon: c.icon, color: c.color, active: c.active })}
+                className={`flex w-full items-center gap-3 px-5 py-3 text-left transition hover:bg-surface-2 ${c.active ? "" : "opacity-60"}`} aria-label={`Editar categoría ${c.name}`}>
                 <IconTile name={c.icon} color={c.color} />
                 <div className="min-w-0 flex-1">
-                  <div className="truncate font-medium">{c.name}</div>
+                  <div className="flex items-center gap-2"><span className="truncate font-medium">{c.name}</span>{!c.active && <Badge>Inactiva</Badge>}</div>
                   <div className="tabular text-xs text-ink-2">{c.products} {c.products === 1 ? "producto" : "productos"}</div>
                 </div>
                 <ChevronRight className="size-4 text-ink-3" />
@@ -75,6 +77,12 @@ function CategoryDialog({ initial, onClose }: { initial: Draft; onClose: () => v
         </div>
         {error && <p role="alert" className="text-sm text-danger">{error}</p>}
         <Button size="lg" className="w-full" disabled={pending}>{pending ? "Guardando…" : "Guardar categoría"}</Button>
+        {d.id && (
+          <div className="flex items-center justify-between gap-3 border-t border-line pt-4">
+            <span className="text-sm text-ink-2">{initial.active === false ? "Categoría inactiva" : "Categoría activa"}</span>
+            <RecordActions entity="category" id={d.id} name={initial.name} active={initial.active !== false} onDone={onClose} />
+          </div>
+        )}
       </form>
     </div>
   );

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState, useTransition } from "react";
 import { Check, Image as ImageIcon, X } from "lucide-react";
-import { Sheet } from "../compras/sheet";
+import { Sheet } from "@/components/sheet";
 import { reviewExpenseAction } from "./actions";
 import { Badge, Button, Label } from "@/components/ui";
 import { IconTile } from "@/components/icons";

@@ -35,6 +35,7 @@ export const categories = pgTable("categories", {
   name: text("name").notNull().unique(),
   icon: text("icon").notNull().default("package"),
   color: text("color").notNull().default("blue"),
+  active: boolean("active").notNull().default(true),
 });
 
 export const products = pgTable(
@@ -85,6 +86,7 @@ export const customers = pgTable("customers", {
   docId: text("doc_id").unique(),
   phone: text("phone"),
   email: text("email"),
+  active: boolean("active").notNull().default(true),
   createdAt: createdAt(),
 });
 
@@ -243,6 +245,7 @@ export const suppliers = pgTable("suppliers", {
   company: text("company"),
   phone: text("phone"),
   email: text("email"),
+  active: boolean("active").notNull().default(true),
   createdAt: createdAt(),
 });
 

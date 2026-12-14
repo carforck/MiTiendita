@@ -35,6 +35,7 @@ export async function createPurchase(user: SessionUser, input: PurchaseInput) {
     // factura no pueden pasar ambos la verificación de duplicado (no hay índice único en invoice_ref).
     const [supplier] = await tx.select().from(schema.suppliers).where(eq(schema.suppliers.id, input.supplierId)).for("update");
     if (!supplier) throw new BizError("invalid_supplier", "El proveedor no existe.");
+    if (!supplier.active) throw new BizError("invalid_supplier", "El proveedor está desactivado. Reactívalo en Proveedores para comprarle.");
     const [dup] = await tx
       .select({ id: schema.purchases.id, ref: schema.purchases.invoiceRef })
       .from(schema.purchases)
@@ -191,6 +192,7 @@ export async function listSuppliers() {
       company: schema.suppliers.company,
       phone: schema.suppliers.phone,
       email: schema.suppliers.email,
+      active: schema.suppliers.active,
       purchases: count(schema.purchases.id),
       lastPurchase: sql<Date | null>`max(${schema.purchases.createdAt})`.mapWith(schema.purchases.createdAt),
     })

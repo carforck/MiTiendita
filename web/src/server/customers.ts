@@ -65,7 +65,7 @@ export async function listCustomers(user: SessionUser, q?: string | null, limit 
   }
   const rows = await db
     .select({
-      id: c.id, name: c.name, docId: c.docId, phone: c.phone, email: c.email, createdAt: c.createdAt,
+      id: c.id, name: c.name, docId: c.docId, phone: c.phone, email: c.email, createdAt: c.createdAt, active: c.active,
       purchases: sql<number>`coalesce(${st.purchases}, 0)`.mapWith(Number),
       spent: sql<number>`coalesce(${st.spent}, 0)`.mapWith(Number),
       lastPurchase: st.lastPurchase,

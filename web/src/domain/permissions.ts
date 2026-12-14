@@ -16,6 +16,7 @@ export const PERMISSIONS = [
   "report.view",
   "audit.view",
   "user.manage",
+  "settings.manage", // métodos de pago y ajustes de la tienda
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export type Role = "admin" | "cajero" | "comprador";
