@@ -52,7 +52,10 @@ const SPECS: Record<Entity, Spec> = {
   },
   customer: {
     table: s.customers, name: s.customers.name, label: "el cliente", perm: "sale.view_all", // solo admin: el cajero crea y edita, no borra
-    uses: [{ table: s.sales, col: s.sales.customerId, label: "ventas" }],
+    uses: [
+      { table: s.sales, col: s.sales.customerId, label: "ventas" },
+      { table: s.customerCreditMoves, col: s.customerCreditMoves.customerId, label: "movimientos de fiado" },
+    ],
   },
   user: {
     table: s.users, name: s.users.name, label: "el usuario", perm: "user.manage",
@@ -66,6 +69,7 @@ const SPECS: Record<Entity, Spec> = {
       { table: s.cashMoves, col: s.cashMoves.userId, label: "movimientos de caja" },
       { table: s.sales, col: s.sales.voidedBy, label: "anulaciones" },
       { table: s.expenses, col: s.expenses.reviewedBy, label: "revisiones de gastos" },
+      { table: s.customerCreditMoves, col: s.customerCreditMoves.userId, label: "movimientos de fiado" },
     ],
   },
   method: {
@@ -73,6 +77,7 @@ const SPECS: Record<Entity, Spec> = {
     uses: [
       { table: s.salePayments, col: s.salePayments.methodId, label: "pagos" },
       { table: s.saleReturns, col: s.saleReturns.refundMethodId, label: "reembolsos" },
+      { table: s.customerCreditMoves, col: s.customerCreditMoves.methodId, label: "abonos de fiado" },
     ],
   },
 };

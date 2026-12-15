@@ -153,6 +153,7 @@ function ShiftSheetBody({ s, onClose }: { s: ShiftSummary; onClose: () => void }
         <dl className="tabular space-y-1.5 rounded-2xl border border-line p-3 text-sm">
           <Row label="Base de apertura" value={hide(d.opening)} />
           <Row label="+ Ventas en efectivo" value={hide(d.sales)} />
+          {d.creditPayments > 0 && <Row label="+ Abonos de fiado" value={hide(d.creditPayments)} />}
           {d.cashIn > 0 && <Row label="+ Entradas" value={hide(d.cashIn)} />}
           {d.refunds > 0 && <Row label="− Devoluciones y anulaciones" value={hide(d.refunds)} />}
           {d.cashOut > 0 && <Row label="− Retiros" value={hide(d.cashOut)} />}

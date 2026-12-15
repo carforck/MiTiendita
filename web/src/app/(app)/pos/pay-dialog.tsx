@@ -9,15 +9,24 @@ import { IconTile } from "@/components/icons";
 import { MoneyInput } from "@/components/money-input";
 import { formatMoney, formatTyping, toCents } from "@/domain/money";
 import { addBill, COP_BILLS, fillExact, roomFor, tenderSummary, type Tender } from "@/domain/tender";
+import { availableCredit, checkCredit, creditErrorMessage } from "@/domain/credit";
 import { toast } from "@/components/toast";
 
 export type PayMethod = {
   id: number; name: string; kind: "cash" | "other"; icon: string; channels: string[] | null; asksReference: boolean;
   qrUrl: string | null; payKey: string | null; payHolder: string | null;
 };
+type Tile = Omit<PayMethod, "kind"> & { kind: PayMethod["kind"] | "credit" };
 export type PaymentOut = { methodId: number; amount: number; channel?: string | null; reference?: string | null };
+/** Cliente elegido en el carrito, con su fiado (para la opción «Fiado» del cobro). */
+export type CreditCustomer = { name: string; enabled: boolean; limit: number; balance: number } | null;
 
-const methodColor = (m: PayMethod) => (m.kind === "cash" ? "green" : m.icon === "credit-card" ? "indigo" : m.icon === "smartphone" ? "pink" : "teal");
+/** El fiado va en el cobro como un "método" más (id negativo, solo en el navegador); al servidor llega aparte. */
+const CREDIT_ID = -1;
+const CREDIT_TILE: Tile = { id: CREDIT_ID, name: "Fiado", kind: "credit", icon: "hand-coins", channels: null, asksReference: false, qrUrl: null, payKey: null, payHolder: null };
+const CREDIT_TOAST = -104;
+
+const methodColor = (m: Tile) => (m.kind === "credit" ? "pink" : m.kind === "cash" ? "green" : m.icon === "credit-card" ? "indigo" : m.icon === "smartphone" ? "pink" : "teal");
 const hasTransferData = (m: PayMethod) => !!(m.qrUrl || m.payKey || m.payHolder);
 const MISSING_TOAST = -103;
 const billLabel = (c: number) => formatTyping(String(c / 100), 0);
@@ -37,10 +46,14 @@ function useVisualViewport() {
   return box;
 }
 
-export function PayDialog({ total, methods, canDiscount, tablet, onClose, onPay }: {
+export function PayDialog({ total, methods: payMethods, canDiscount, canCredit = false, customer = null, tablet, onClose, onPay }: {
   total: number; methods: PayMethod[]; canDiscount: boolean; tablet: boolean; onClose: () => void;
-  onPay: (payments: PaymentOut[], orderDiscount: number) => Promise<string | null>;
+  /** Permiso `credit.sell`: muestra la opción «Fiado». */
+  canCredit?: boolean;
+  customer?: CreditCustomer;
+  onPay: (payments: PaymentOut[], orderDiscount: number, credit: number) => Promise<string | null>;
 }) {
+  const methods: Tile[] = canCredit ? [...payMethods, CREDIT_TILE] : payMethods;
   const cashId = methods.find((m) => m.kind === "cash")?.id ?? methods[0]?.id;
   const [tender, setTender] = useState<Tender>({});
   const [discount, setDiscount] = useState("");
@@ -57,11 +70,20 @@ export function PayDialog({ total, methods, canDiscount, tablet, onClose, onPay 
   const byId = new Map(methods.map((m) => [m.id, m]));
   const am = byId.get(active) ?? methods[0];
   const isCash = (id: number) => byId.get(id)?.kind === "cash";
-  const detail = (m: PayMethod) => details[m.id] ?? { channel: m.channels?.[0] ?? null, reference: "" };
-  const setDetail = (m: PayMethod, d: Partial<{ channel: string | null; reference: string }>) => setDetails((x) => ({ ...x, [m.id]: { ...detail(m), ...d } }));
+  const detail = (m: Tile) => details[m.id] ?? { channel: m.channels?.[0] ?? null, reference: "" };
+  const setDetail = (m: Tile, d: Partial<{ channel: string | null; reference: string }>) => setDetails((x) => ({ ...x, [m.id]: { ...detail(m), ...d } }));
   const disc = canDiscount ? toCents(discount || "0") ?? 0 : 0;
   const due = Math.max(total - disc, 0);
-  const { paid, missing, change, overNonCash, ready } = tenderSummary(tender, due, isCash);
+  const summary = tenderSummary(tender, due, isCash);
+  const { paid, missing, change, overNonCash } = summary;
+  // Fiado: lo que queda debiendo el cliente (no es dinero recibido) y si cabe en su cupo
+  const credit = tender[CREDIT_ID] ?? 0;
+  const terms = customer ? { enabled: customer.enabled, limit: customer.limit, balance: customer.balance } : null;
+  const available = terms ? availableCredit(terms) : 0;
+  const creditCheck = credit > 0 ? checkCredit(terms, credit) : null;
+  const creditError = creditCheck && !creditCheck.ok ? creditErrorMessage(creditCheck.error, customer?.name) : null;
+  const ready = summary.ready && !creditError;
+  const received = paid - credit;
 
   const setAmount = (id: number, cents: number | null) => {
     setError(null);
@@ -75,7 +97,17 @@ export function PayDialog({ total, methods, canDiscount, tablet, onClose, onPay 
   const shown = (id: number) => (tender[id] ? formatTyping(String(Math.round(tender[id] / 100)), 0) : "");
 
   /** Elegir método: datáfono/transferencia sin monto toman de una vez lo que falta (casi siempre se paga exacto). */
-  const choose = (m: PayMethod) => {
+  const choose = (m: Tile) => {
+    if (m.kind === "credit") {
+      // Fiado: exige cliente con fiado activo; toma lo que falta hasta donde alcance el cupo
+      const why = !customer ? "Para fiar, elige primero el cliente en el carrito." : !customer.enabled ? creditErrorMessage({ code: "credit_disabled" }, customer.name) : available <= 0 ? creditErrorMessage({ code: "credit_limit", available, balance: customer.balance, limit: customer.limit }, customer.name) : null;
+      if (why) { setError(why); toast.warn(!customer ? "Elige el cliente" : "No se puede fiar", { id: CREDIT_TOAST, detail: why }); return; }
+      setActive(m.id);
+      setError(null);
+      if (!tender[m.id]) setTender((t) => { const room = Math.min(roomFor(t, m.id, due), available); return room > 0 ? { ...t, [m.id]: room } : t; });
+      if (!tablet) inputRef.current?.focus();
+      return;
+    }
     setActive(m.id);
     setError(null);
     if (m.kind !== "cash" && !tender[m.id]) setTender((t) => fillExact(t, m.id, due));
@@ -83,9 +115,14 @@ export function PayDialog({ total, methods, canDiscount, tablet, onClose, onPay 
   };
   const focusMethod = (i: number) => choose(methods[(i + methods.length) % methods.length]);
   const bill = (c: number) => { setError(null); setTender((t) => addBill(t, active, c, { cash: am.kind === "cash", due })); };
-  const exact = () => { setError(null); setTender((t) => fillExact(t, active, due)); };
+  const exact = () => {
+    setError(null);
+    if (am.kind === "credit") { setTender((t) => { const room = Math.min(roomFor(t, CREDIT_ID, due), available); return room > (t[CREDIT_ID] ?? 0) ? { ...t, [CREDIT_ID]: room } : t; }); return; }
+    setTender((t) => fillExact(t, active, due));
+  };
 
   function warnMissing() {
+    if (creditError && summary.ready) { setError(creditError); toast.warn("Revisa el fiado", { id: CREDIT_TOAST, detail: creditError }); return; }
     const msg = overNonCash
       ? "Datáfono y transferencia no pueden pasar del total: el vuelto solo sale del efectivo."
       : `Falta ${formatMoney(missing)} para completar el pago.`;
@@ -98,19 +135,19 @@ export function PayDialog({ total, methods, canDiscount, tablet, onClose, onPay 
     if (pending) return;
     start(async () => {
       setError(null);
-      const payments = Object.entries(tender).filter(([, v]) => v > 0).map(([id, v]) => {
+      const payments = Object.entries(tender).filter(([id, v]) => v > 0 && Number(id) !== CREDIT_ID).map(([id, v]) => {
         const m = byId.get(Number(id))!;
         const d = detail(m);
         return { methodId: m.id, amount: v, channel: d.channel, reference: d.reference.trim() || null };
       });
-      const err = await onPay(payments, disc);
+      const err = await onPay(payments, disc, credit);
       if (err) setError(err);
     });
   }
 
   // El aviso de "Falta…" sobra en cuanto el pago cuadra (o al cerrar el cobro)
   useEffect(() => { if (ready) toast.dismiss(MISSING_TOAST); }, [ready]);
-  useEffect(() => () => toast.dismiss(MISSING_TOAST), []);
+  useEffect(() => () => { toast.dismiss(MISSING_TOAST); toast.dismiss(CREDIT_TOAST); }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "F9") { e.preventDefault(); submit(); } };
@@ -118,11 +155,11 @@ export function PayDialog({ total, methods, canDiscount, tablet, onClose, onPay 
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const transfer = am && am.kind !== "cash" && hasTransferData(am) ? am : null;
+  const transfer = am && am.kind === "other" && hasTransferData(am as PayMethod) ? (am as PayMethod) : null;
   const amountForActive = tender[active] ?? roomFor(tender, active, due);
 
   const methodsGrid = (
-    <div className={clsx("grid gap-2", methods.length <= 2 ? "grid-cols-2" : "grid-cols-3")} role="radiogroup" aria-label="Método de pago">
+    <div className={clsx("grid gap-2", methods.length <= 2 || (methods.length === 4 && tablet) ? "grid-cols-2" : methods.length === 4 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3")} role="radiogroup" aria-label="Método de pago">
       {methods.map((m, i) => (
         <button
           key={m.id} type="button" role="radio" aria-checked={active === m.id} onClick={() => choose(m)}
@@ -145,7 +182,7 @@ export function PayDialog({ total, methods, canDiscount, tablet, onClose, onPay 
   const amountField = (
     <div>
       <div className="flex items-center gap-2">
-        <label htmlFor="pay-amount" className="shrink-0 text-[13px] font-medium text-ink-2">{am.kind === "cash" ? "Recibido en" : "Monto en"} <span className="text-ink">{am.name}</span></label>
+        <label htmlFor="pay-amount" className="shrink-0 text-[13px] font-medium text-ink-2">{am.kind === "cash" ? "Recibido en" : am.kind === "credit" ? "Queda fiado a" : "Monto en"} <span className="text-ink">{am.kind === "credit" ? customer?.name : am.name}</span></label>
         <div className="ml-auto flex items-center gap-1">
           {tender[active] ? <button type="button" onClick={() => { setAmount(active, null); if (!tablet) inputRef.current?.focus(); }} className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[12px] text-ink-2 hover:bg-surface-2 hover:text-ink"><Delete className="size-3.5" /> Borrar</button> : null}
         </div>
@@ -155,7 +192,7 @@ export function PayDialog({ total, methods, canDiscount, tablet, onClose, onPay 
         <input
           id="pay-amount" ref={inputRef} placeholder="0" value={shown(active)} onChange={(e) => typed(active, e.target.value)}
           className={clsx("tabular w-full rounded-2xl border border-line bg-surface-2 pl-9 pr-4 text-right font-semibold outline-none transition focus:border-accent focus:bg-surface focus:ring-4 focus:ring-accent-soft", tablet ? "h-16 text-[28px]" : "h-14 text-[24px]")}
-          aria-label={`Monto en ${am.name}`} autoComplete="off" autoFocus={!tablet}
+          aria-label={am.kind === "credit" ? "Monto fiado" : `Monto en ${am.name}`} autoComplete="off" autoFocus={!tablet}
           inputMode={tablet ? "none" : "numeric"} enterKeyHint="done"
           onKeyDown={(e) => {
             const i = methods.findIndex((m) => m.id === active);
@@ -171,6 +208,20 @@ export function PayDialog({ total, methods, canDiscount, tablet, onClose, onPay 
           }}
         />
       </div>
+      {am.kind === "credit" && customer && (
+        <div className="tabular mt-2 grid grid-cols-3 gap-2 rounded-2xl bg-[#ff2d55]/[0.06] px-3 py-2 text-center ring-1 ring-[#ff2d55]/15" data-testid="credit-info">
+          <div><div className="text-[11px] text-ink-2">Debe</div><div className="text-[14px] font-semibold">{formatMoney(customer.balance)}</div></div>
+          <div><div className="text-[11px] text-ink-2">Cupo</div><div className="text-[14px] font-semibold">{formatMoney(customer.limit)}</div></div>
+          <div><div className="text-[11px] text-ink-2">Disponible</div><div className={clsx("text-[14px] font-semibold", available > 0 ? "text-ok" : "text-danger")}>{formatMoney(available)}</div></div>
+        </div>
+      )}
+      {am.kind === "credit" ? (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          <button type="button" onClick={exact} onPointerDown={(e) => e.preventDefault()} disabled={missing === 0}
+            className={clsx("rounded-xl bg-ink px-4 font-semibold text-white transition active:scale-95 disabled:opacity-30", tablet ? "h-12 text-[15px]" : "h-10 text-[13px]")}>Fiar lo que falta</button>
+          <p className="flex-1 basis-48 self-center text-[12px] text-ink-2">Puedes combinar: pon primero lo que paga (efectivo, datáfono…) y el resto queda fiado.</p>
+        </div>
+      ) : (
       <div className={clsx("mt-2 grid gap-1.5", tablet ? "grid-cols-4 gap-2" : "grid-cols-4 sm:grid-cols-7")}>
         {COP_BILLS.map((c) => (
           <button key={c} type="button" onClick={() => bill(c)} onPointerDown={(e) => e.preventDefault()} aria-label={`Sumar ${formatMoney(c)}`}
@@ -181,7 +232,8 @@ export function PayDialog({ total, methods, canDiscount, tablet, onClose, onPay 
         <button type="button" onClick={exact} onPointerDown={(e) => e.preventDefault()} disabled={missing === 0}
           className={clsx("rounded-xl bg-ink font-semibold text-white transition active:scale-95 disabled:opacity-30", tablet ? "h-12 text-[15px]" : "h-10 text-[13px]")}>Exacto</button>
       </div>
-      {am.kind !== "cash" && (am.channels?.length || am.asksReference) ? (
+      )}
+      {am.kind === "other" && (am.channels?.length || am.asksReference) ? (
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           {am.channels?.map((c) => (
             <button key={c} type="button" onClick={() => setDetail(am, { channel: c })} aria-pressed={detail(am).channel === c}
@@ -245,7 +297,7 @@ export function PayDialog({ total, methods, canDiscount, tablet, onClose, onPay 
               {amountField}
               {transferCard}
               {discountField}
-              <p className="hidden text-[11px] text-ink-2 md:block"><kbd className="kbd">↑↓</kbd> o <kbd className="kbd">Alt+1…3</kbd> método · <kbd className="kbd">Enter</kbd> vacío = completa lo que falta · <kbd className="kbd">Enter</kbd> o <kbd className="kbd">F9</kbd> confirma</p>
+              <p className="hidden text-[11px] text-ink-2 md:block"><kbd className="kbd">↑↓</kbd> o <kbd className="kbd">Alt+1…{methods.length}</kbd> método · <kbd className="kbd">Enter</kbd> vacío = completa lo que falta · <kbd className="kbd">Enter</kbd> o <kbd className="kbd">F9</kbd> confirma</p>
             </div>
           )}
         </div>
@@ -255,16 +307,17 @@ export function PayDialog({ total, methods, canDiscount, tablet, onClose, onPay 
           <div className="flex items-end justify-between gap-3">
             <div className="min-w-0">
               <div className="text-[12px] text-ink-2">Recibido</div>
-              <div className="tabular text-lg font-semibold leading-tight">{formatMoney(paid)}</div>
+              <div className="tabular text-lg font-semibold leading-tight">{formatMoney(received)}</div>
+              {credit > 0 && <div className="tabular text-[12px] font-medium text-[#d30f45]" data-testid="pay-credit">Fiado {formatMoney(credit)}</div>}
             </div>
             <div className="text-right" aria-live="polite">
-              <div className={clsx("text-[12px] font-medium", missing ? "text-danger" : overNonCash ? "text-danger" : "text-ok")}>{missing ? "Falta" : overNonCash ? "Sobra en datáfono/transferencia" : "Vuelto"}</div>
+              <div className={clsx("text-[12px] font-medium", missing ? "text-danger" : overNonCash ? "text-danger" : "text-ok")}>{missing ? "Falta" : overNonCash ? "Sobra en datáfono/transferencia/fiado" : "Vuelto"}</div>
               <div className={clsx("tabular font-bold leading-none tracking-tight", missing || overNonCash ? "text-danger" : "text-ok", tablet ? "text-[40px]" : "text-[32px]")} data-testid="pay-change">
                 {formatMoney(missing || (overNonCash ? paid - due : change))}
               </div>
             </div>
           </div>
-          {(error || overNonCash) && <p role="alert" className="mt-2 text-center text-sm text-danger">{error ?? "Datáfono y transferencia no pueden pasar del total: el vuelto solo sale del efectivo."}</p>}
+          {(error || overNonCash || creditError) && <p role="alert" className="mt-2 text-center text-sm text-danger">{error ?? creditError ?? "Datáfono, transferencia y fiado no pueden pasar del total: el vuelto solo sale del efectivo."}</p>}
           <Button size="lg" className={clsx("mt-3 w-full", tablet ? "h-16 rounded-2xl text-lg" : "h-14 rounded-2xl text-base")} disabled={!ready} pending={pending} pendingText="Cobrando…" onClick={submit}>
             <Check className="size-5" /> Confirmar cobro <kbd className="hidden rounded bg-white/20 px-1.5 text-xs font-normal md:inline">F9</kbd>
           </Button>

@@ -165,7 +165,8 @@ export async function shiftReport(viewer: SessionUser, sessionId: number) {
 
   const sales = schema.sales;
   const inShift = eq(sales.cashSessionId, s.id);
-  const [[tot], byMethod, [voided], returns, moves, [exp]] = await Promise.all([
+  const cm = schema.customerCreditMoves;
+  const [[tot], byMethod, [voided], returns, moves, [exp], [creditSold], creditPays] = await Promise.all([
     db.select({ n: sql<number>`count(*)::int`, total: sql<number>`coalesce(sum(${sales.total}),0)::bigint` }).from(sales).where(and(inShift, eq(sales.status, "completed"))),
     db.select({ name: schema.paymentMethods.name, n: sql<number>`count(distinct ${sales.id})::int`, total: sql<number>`coalesce(sum(${schema.salePayments.applied}),0)::bigint` })
       .from(schema.salePayments)
@@ -174,10 +175,11 @@ export async function shiftReport(viewer: SessionUser, sessionId: number) {
       .where(and(inShift, eq(sales.status, "completed")))
       .groupBy(schema.paymentMethods.name).orderBy(schema.paymentMethods.name),
     db.select({ n: sql<number>`count(*)::int`, total: sql<number>`coalesce(sum(${sales.total}),0)::bigint` }).from(sales).where(and(inShift, eq(sales.status, "voided"))),
-    db.select({ name: schema.paymentMethods.name, n: sql<number>`count(*)::int`, total: sql<number>`coalesce(sum(${schema.saleReturns.total}),0)::bigint` })
+    // Reembolsado de verdad: lo que se rebajó del fiado no salió por ningún método
+    db.select({ name: schema.paymentMethods.name, n: sql<number>`count(*)::int`, total: sql<number>`coalesce(sum(${schema.saleReturns.total} - ${schema.saleReturns.creditAmount}),0)::bigint` })
       .from(schema.saleReturns)
       .innerJoin(schema.paymentMethods, eq(schema.paymentMethods.id, schema.saleReturns.refundMethodId))
-      .where(eq(schema.saleReturns.cashSessionId, s.id))
+      .where(and(eq(schema.saleReturns.cashSessionId, s.id), sql`${schema.saleReturns.total} > ${schema.saleReturns.creditAmount}`))
       .groupBy(schema.paymentMethods.name).orderBy(schema.paymentMethods.name),
     db.select({ type: schema.cashMoves.type, amount: schema.cashMoves.amount, pocket: schema.cashMoves.pocket, expenseKind: schema.expenses.kind })
       .from(schema.cashMoves)
@@ -186,6 +188,15 @@ export async function shiftReport(viewer: SessionUser, sessionId: number) {
     // Gastos pagados con otra plata (no salen del cajón) pero registrados en el turno
     db.select({ n: sql<number>`count(*)::int`, total: sql<number>`coalesce(sum(${schema.expenses.amount}),0)::bigint` })
       .from(schema.expenses).where(and(eq(schema.expenses.sessionId, s.id), eq(schema.expenses.paidFrom, "other"))),
+    // Fiado: vendido a crédito en el turno (es venta, pero no dinero recibido)
+    db.select({ n: sql<number>`count(*)::int`, total: sql<number>`coalesce(sum(${sales.creditAmount}),0)::bigint` })
+      .from(sales).where(and(inShift, eq(sales.status, "completed"), sql`${sales.creditAmount} > 0`)),
+    // Abonos de fiado recibidos en el turno, por método (los de efectivo también están en el cajón)
+    db.select({ name: schema.paymentMethods.name, kind: schema.paymentMethods.kind, n: sql<number>`count(*)::int`, total: sql<number>`coalesce(sum(${cm.amount}),0)::bigint` })
+      .from(cm)
+      .innerJoin(schema.paymentMethods, eq(schema.paymentMethods.id, cm.methodId))
+      .where(and(eq(cm.cashSessionId, s.id), eq(cm.type, "payment")))
+      .groupBy(schema.paymentMethods.name, schema.paymentMethods.kind).orderBy(schema.paymentMethods.name),
   ]);
   const b = sessionBreakdown(moves);
   const hasFund = s.fundOpening > 0 || moves.some((m) => m.pocket === "fund");
@@ -204,6 +215,10 @@ export async function shiftReport(viewer: SessionUser, sessionId: number) {
     voided: { count: voided.n, total: n(voided.total) },
     returns: returns.map((r) => ({ name: r.name, count: r.n, total: n(r.total) })),
     otherExpenses: { count: exp.n, total: n(exp.total) },
+    credit: {
+      sold: { count: creditSold.n, total: n(creditSold.total) },
+      payments: creditPays.map((p) => ({ name: p.name, cash: p.kind === "cash", count: p.n, total: n(p.total) })),
+    },
     drawer: b.drawer,
     fund: hasFund ? b.fund : null,
     // Z: lo que quedó guardado al cerrar; X: lo que debería haber en este momento

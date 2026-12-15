@@ -1,7 +1,10 @@
 import Link from "next/link";
-import { ChevronRight, SearchX, Users } from "lucide-react";
+import clsx from "clsx";
+import { ChevronRight, HandCoins, SearchX, Users } from "lucide-react";
 import { requirePage } from "@/server/auth";
 import { listCustomers } from "@/server/customers";
+import { listReceivables } from "@/server/credit";
+import { debtAge } from "@/domain/credit";
 import { can } from "@/domain/permissions";
 import { Badge, Card, Empty, PageHeader } from "@/components/ui";
 import { formatMoney } from "@/lib/format";
@@ -16,18 +19,65 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 export default async function ClientesPage({ searchParams }: PageProps<"/clientes">) {
   const user = await requirePage("sale.create");
-  const raw = (await searchParams).q;
+  const sp = await searchParams;
+  const raw = sp.q;
   const q = (Array.isArray(raw) ? raw[0] : raw ?? "").slice(0, 80);
+  const debtors = sp.f === "por-cobrar";
   const all = can(user.role, "sale.view_all");
+  const header = (subtitle: string) => (
+    <>
+      <PageHeader title="Clientes" subtitle={subtitle} actions={<NewCustomerButton canManageCredit={can(user.role, "credit.manage")} />} />
+      <nav aria-label="Vista" className="mb-4 inline-grid grid-cols-2 rounded-xl bg-black/[0.05] p-1 text-sm">
+        <Link href="/clientes" aria-current={!debtors ? "page" : undefined} className={clsx("rounded-[9px] px-4 py-1.5 text-center font-medium transition", !debtors ? "bg-surface shadow-sm" : "text-ink-2 hover:text-ink")}>Todos</Link>
+        <Link href="/clientes?f=por-cobrar" aria-current={debtors ? "page" : undefined} className={clsx("rounded-[9px] px-4 py-1.5 text-center font-medium transition", debtors ? "bg-surface shadow-sm" : "text-ink-2 hover:text-ink")}>Por cobrar</Link>
+      </nav>
+    </>
+  );
+
+  if (debtors) {
+    const list = await listReceivables();
+    const sum = list.reduce((t, r) => t + r.balance, 0);
+    const now = new Date();
+    return (
+      <div className="mx-auto max-w-6xl p-4 md:p-8">
+        {header(list.length ? `Por cobrar: ${formatMoney(sum)} en ${plural(list.length, "cliente", "clientes")}` : "Nadie debe fiado")}
+        {list.length === 0 ? (
+          <Card><Empty icon={<HandCoins className="size-8" />} title="Nadie debe">Cuando fíes una venta, el cliente aparecerá aquí hasta que pague.</Empty></Card>
+        ) : (
+          <Card className="overflow-hidden">
+            <ul className="divide-y divide-line">
+              {list.map((c) => {
+                const age = c.oldest ? debtAge(c.oldest, now) : null;
+                const over = c.enabled && c.balance > c.limit;
+                return (
+                  <li key={c.id}>
+                    <Link href={`/clientes/${c.id}`} className="flex items-center gap-3 px-4 py-3 transition hover:bg-surface-2 active:bg-surface-2 md:px-5">
+                      <CustomerAvatar id={c.id} name={c.name} />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2"><span className="truncate text-[15px] font-medium">{c.name}</span>{!c.enabled && <Badge>Fiado desactivado</Badge>}{over && <Badge tone="danger">Pasó el cupo</Badge>}</div>
+                        <div className="tabular truncate text-[13px] text-ink-2">
+                          {age ? <>Debe desde <span className={clsx(age.days >= 30 ? "font-medium text-danger" : age.days >= 15 ? "font-medium text-[#a35a00]" : "")}>{age.label}</span></> : "—"}
+                          {c.enabled ? ` · cupo ${formatMoney(c.limit)}` : ""}{c.phone ? "" : " · sin celular"}
+                        </div>
+                      </div>
+                      <div className="tabular text-right text-[16px] font-semibold text-[#d30f45]">{formatMoney(c.balance)}</div>
+                      <ChevronRight className="size-4 shrink-0 text-ink-3" aria-hidden />
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
+        )}
+      </div>
+    );
+  }
+
   const { rows, more, total } = await listCustomers(user, q);
 
   return (
     <div className="mx-auto max-w-6xl p-4 md:p-8">
-      <PageHeader
-        title="Clientes"
-        subtitle={`${plural(total, "cliente", "clientes")} · ${all ? "compras de toda la tienda" : "compras hechas contigo"}`}
-        actions={<NewCustomerButton />}
-      />
+      {header(`${plural(total, "cliente", "clientes")} · ${all ? "compras de toda la tienda" : "compras hechas contigo"}`)}
       <div className="mb-4"><SearchBox initial={q} /></div>
 
       {rows.length === 0 ? (
@@ -45,7 +95,7 @@ export default async function ClientesPage({ searchParams }: PageProps<"/cliente
                   <Link href={`/clientes/${c.id}`} className="flex items-center gap-3 px-4 py-3 transition active:bg-surface-2">
                     <CustomerAvatar id={c.id} name={c.name} />
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2"><span className="truncate text-[15px] font-medium">{c.name}</span>{!c.active && <Badge>Inactivo</Badge>}</div>
+                      <div className="flex items-center gap-2"><span className="truncate text-[15px] font-medium">{c.name}</span>{!c.active && <Badge>Inactivo</Badge>}{c.creditBalance > 0 && <Badge tone="danger">Debe {formatMoney(c.creditBalance)}</Badge>}</div>
                       <div className="tabular truncate text-[13px] text-ink-2">{[c.docId, c.phone].filter(Boolean).join(" · ") || "Sin documento"}</div>
                     </div>
                     <div className="text-right">
@@ -82,7 +132,7 @@ export default async function ClientesPage({ searchParams }: PageProps<"/cliente
                         <CustomerAvatar id={c.id} name={c.name} size="sm" />
                         <div className="min-w-0">
                           {/* El enlace cubre toda la fila */}
-                          <Link href={`/clientes/${c.id}`} className="font-medium after:absolute after:inset-0 focus-visible:outline-none">{c.name}</Link>{!c.active && <> <Badge>Inactivo</Badge></>}
+                          <Link href={`/clientes/${c.id}`} className="font-medium after:absolute after:inset-0 focus-visible:outline-none">{c.name}</Link>{!c.active && <> <Badge>Inactivo</Badge></>}{c.creditBalance > 0 && <> <Badge tone="danger">Debe {formatMoney(c.creditBalance)}</Badge></>}
                           {c.email && <div className="truncate text-xs text-ink-2">{c.email}</div>}
                         </div>
                       </div>

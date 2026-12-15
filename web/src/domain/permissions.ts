@@ -17,13 +17,16 @@ export const PERMISSIONS = [
   "audit.view",
   "user.manage",
   "settings.manage", // métodos de pago y ajustes de la tienda
+  "credit.sell", // vender a fiado (dentro del cupo del cliente)
+  "credit.collect", // registrar abonos de fiado y cobrar por WhatsApp
+  "credit.manage", // activar el fiado de un cliente y cambiar su cupo
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export type Role = "admin" | "cajero" | "comprador";
 
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   admin: PERMISSIONS,
-  cajero: ["sale.create", "cash.operate", "expense.create"],
+  cajero: ["sale.create", "cash.operate", "expense.create", "credit.sell", "credit.collect"],
   comprador: ["product.manage", "purchase.manage", "stock.adjust"],
 };
 export const ROLE_LABEL: Record<Role, string> = { admin: "Administrador", cajero: "Cajero", comprador: "Comprador" };

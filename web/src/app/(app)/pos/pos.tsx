@@ -10,6 +10,7 @@ import { CustomerQuickCreate } from "@/app/(app)/clientes/quick-create";
 import { useTabletMode } from "@/components/tablet-mode";
 import { Lottie } from "@/components/lottie";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { checkoutAction } from "@/app/actions";
 import { Badge, Button, Input } from "@/components/ui";
 import { IconTile } from "@/components/icons";
@@ -28,7 +29,7 @@ type Method = PayMethod;
 /** Línea del carrito. La venta rápida (sin producto) lleva `quick` y un productId negativo solo para identificarla aquí. */
 type Line = { productId: number; quantity: number; quick?: QuickItem };
 type Receipt = ReceiptData & { buyer: ReceiptCustomer };
-type Customer = { id: number; name: string; docId: string | null; phone: string | null };
+type Customer = { id: number; name: string; docId: string | null; phone: string | null; creditEnabled?: boolean; creditLimit?: number; creditBalance?: number };
 
 const STORE_KEY = "mt-pos-cart";
 const HELD_KEY = "mt-pos-held";
@@ -56,6 +57,7 @@ export function Pos(props: {
   customers: Customer[];
   cashOpen: boolean;
   canDiscount: boolean;
+  canCredit?: boolean;
   cashier: string;
   waDirect: boolean;
 }) {
@@ -79,6 +81,7 @@ export function Pos(props: {
   const [lines, setLines] = useState<Line[]>(saved.lines);
   const [checkoutId, setCheckoutId] = useState<string>(saved.checkoutId);
   const [customerId, setCustomerId] = useState<number | null>(saved.customerId);
+  const router = useRouter();
   const [paying, setPaying] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
@@ -408,23 +411,35 @@ export function Pos(props: {
       {paying && (
         <PayDialog
           total={total} methods={methods} canDiscount={props.canDiscount} tablet={tablet}
+          canCredit={props.canCredit}
+          customer={(() => {
+            const c = props.customers.find((x) => x.id === customerId);
+            return c ? { name: c.name, enabled: !!c.creditEnabled, limit: c.creditLimit ?? 0, balance: c.creditBalance ?? 0 } : null;
+          })()}
           onClose={() => setPaying(false)}
-          onPay={async (payments, orderDiscount) => {
+          onPay={async (payments, orderDiscount, credit) => {
             const items = lines.filter((l) => !l.quick).map((l) => ({ productId: l.productId, quantity: l.quantity }));
             const quickItems = lines.flatMap((l) => (l.quick ? [{ description: l.quick.name, amount: l.quick.price, quantity: l.quantity, categoryId: l.quick.categoryId }] : []));
-            const r = await toast.promise(checkoutAction({ checkoutId, items, quickItems, payments, orderDiscount, customerId }), {
+            const r = await toast.promise(checkoutAction({ checkoutId, items, quickItems, payments, orderDiscount, customerId, credit }), {
               loading: "Cobrando…", loadingDetail: `Registrando la venta de ${formatMoney(total - orderDiscount)}`,
               success: () => null, // lo muestra la pantalla de «Venta lista»
               // El error se muestra dentro del cobro, junto al botón
               error: () => null,
             });
-            if (!r.ok) return r.message;
+            if (!r.ok) {
+              // El saldo o el cupo cambió en otra caja: trae los datos frescos del cliente
+              if (r.code.startsWith("credit_")) router.refresh();
+              return r.message;
+            }
             const buyer = props.customers.find((c) => c.id === customerId) ?? null;
             done({
               saleId: r.data.saleId, total: r.data.total, change: r.data.change, at: new Date(), cashier: props.cashier,
               customer: buyer?.name ?? "Consumidor final", buyer: buyer && { id: buyer.id, name: buyer.name, phone: buyer.phone },
               lines: lines.map((l) => ({ name: info(l)!.name, quantity: l.quantity, price: info(l)!.price })),
-              payments: payments.map((p) => ({ name: `${methods.find((m) => m.id === p.methodId)!.name}${p.channel ? ` · ${p.channel}` : ""}${p.reference ? ` (${p.reference})` : ""}`, amount: p.amount })),
+              payments: [
+                ...payments.map((p) => ({ name: `${methods.find((m) => m.id === p.methodId)!.name}${p.channel ? ` · ${p.channel}` : ""}${p.reference ? ` (${p.reference})` : ""}`, amount: p.amount })),
+                ...(credit > 0 ? [{ name: "Fiado (queda debiendo)", amount: credit }] : []),
+              ],
             });
             setCartOpen(false);
             return null;

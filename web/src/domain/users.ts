@@ -99,6 +99,9 @@ export const PERMISSION_LABEL: Record<Permission, string> = {
   "audit.view": "Ver la auditoría",
   "user.manage": "Gestionar usuarios y roles",
   "settings.manage": "Configurar métodos de pago y ajustes de la tienda",
+  "credit.sell": "Vender a fiado (dentro del cupo del cliente)",
+  "credit.collect": "Registrar abonos de fiado y cobrar por WhatsApp",
+  "credit.manage": "Activar el fiado de un cliente y cambiar su cupo",
 };
 
 export function permissionMatrix(): { role: Role; granted: Permission[]; denied: Permission[] }[] {

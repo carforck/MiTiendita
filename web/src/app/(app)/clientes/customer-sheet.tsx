@@ -1,29 +1,41 @@
 "use client";
 import { useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import clsx from "clsx";
-import { AtSign, IdCard, Phone, UserRound, X } from "lucide-react";
+import { AtSign, HandCoins, IdCard, Phone, UserRound, X } from "lucide-react";
 import { Button, Input, Label } from "@/components/ui";
+import { MoneyInput } from "@/components/money-input";
+import { formatMoney, formatTyping, toCents } from "@/domain/money";
+import { validateCreditLimit } from "@/domain/credit";
 import { toast } from "@/components/toast";
 import { nitCheckDigit, normalizeDocId, validateCustomer, type CustomerErrors, type CustomerField } from "@/domain/customers";
 import { createCustomerAction, updateCustomerAction } from "./actions";
 
 export type CustomerRef = { id: number; name: string; docId: string | null };
-export type CustomerFormValue = { id: number; name: string; docId: string | null; phone: string | null; email: string | null };
+export type CustomerFormValue = {
+  id: number; name: string; docId: string | null; phone: string | null; email: string | null;
+  credit?: { enabled: boolean; limit: number; balance: number };
+};
 
 /**
  * Hoja para crear o editar un cliente: sube desde abajo en móvil y es un diálogo centrado en escritorio.
  * Valida en el navegador con las mismas reglas del servidor (`@/domain/customers`) y muestra por campo
  * los errores que devuelva el servidor (p. ej. documento duplicado).
  */
-export function CustomerSheet({ customer, compact = false, onClose, onSaved }: {
+export function CustomerSheet({ customer, compact = false, canManageCredit = false, onClose, onSaved }: {
   customer?: CustomerFormValue;
   compact?: boolean;
+  /** Solo el admin (`credit.manage`) ve y cambia "Puede fiar" y el cupo. */
+  canManageCredit?: boolean;
   onClose: () => void;
   onSaved: (c: CustomerRef) => void;
 }) {
   const uid = useId();
   const [v, setV] = useState({ name: customer?.name ?? "", docId: customer?.docId ?? "", phone: customer?.phone ?? "", email: customer?.email ?? "" });
   const [errors, setErrors] = useState<CustomerErrors>({});
+  const [creditOn, setCreditOn] = useState(customer?.credit?.enabled ?? false);
+  const [limit, setLimit] = useState(customer?.credit?.limit ? formatTyping(String(Math.round(customer.credit.limit / 100)), 0) : "");
+  const [limitError, setLimitError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const nameRef = useRef<HTMLInputElement>(null);
@@ -47,16 +59,24 @@ export function CustomerSheet({ customer, compact = false, onClose, onSaved }: {
     setFormError(null);
     const check = validateCustomer(v, { currentDocId: customer?.docId ?? null });
     if (!check.ok) { setErrors(check.errors); return; }
+    let credit: { enabled: boolean; limit: number } | null = null;
+    if (canManageCredit) {
+      const cents = limit.trim() === "" ? 0 : toCents(limit);
+      const e = cents === null ? "El cupo no es válido." : validateCreditLimit(creditOn, cents);
+      if (e) { setLimitError(e); return; }
+      credit = { enabled: creditOn, limit: cents ?? 0 };
+    }
     start(async () => {
       // Los errores se muestran en el formulario (por campo); el aviso cuenta el avance y el resultado
-      const r = await toast.promise(editing ? updateCustomerAction(customer.id, v) : createCustomerAction(v), {
+      const r = await toast.promise(editing ? updateCustomerAction(customer.id, v, credit) : createCustomerAction(v, credit), {
         loading: editing ? "Guardando cliente…" : "Creando cliente…",
         success: (d) => ({ message: editing ? "Cliente actualizado" : `Cliente creado: ${d.name}`, detail: !editing && compact ? "Quedó elegido en esta venta" : undefined }),
         error: () => null,
       });
       if (r.ok) { onSaved({ id: r.data.id, name: r.data.name, docId: r.data.docId }); return; }
-      const fields = (r.data?.fields ?? null) as CustomerErrors | null;
+      const fields = (r.data?.fields ?? null) as (CustomerErrors & { creditLimit?: string }) | null;
       if (fields) setErrors(fields);
+      if (fields?.creditLimit) setLimitError(fields.creditLimit);
       setFormError(r.message);
     });
   };
@@ -66,7 +86,10 @@ export function CustomerSheet({ customer, compact = false, onClose, onSaved }: {
   const nitHint = doc && /^[89]\d{8}$/.test(doc) && !errors.docId ? `Si es NIT, el dígito de verificación es ${nitCheckDigit(doc)} (${doc}-${nitCheckDigit(doc)}).` : null;
 
   const titleId = `${uid}-title`;
-  return (
+  const balance = customer?.credit?.balance ?? 0;
+  // En <body>: un ancestro con backdrop-blur anclaría el "fixed" a él (igual que Sheet)
+  if (typeof document === "undefined") return null;
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center text-left sm:items-center">
       <div className="absolute inset-0 bg-black/30 backdrop-blur-sm" onClick={onClose} aria-hidden />
       <form
@@ -100,13 +123,36 @@ export function CustomerSheet({ customer, compact = false, onClose, onSaved }: {
           </div>
         </div>
 
+        {canManageCredit && (
+          <fieldset className="mt-4 rounded-2xl border border-line p-3.5">
+            <legend className="flex items-center gap-1.5 px-1 text-[13px] font-medium text-ink-2"><HandCoins className="size-4" aria-hidden /> Fiado</legend>
+            <label className="flex cursor-pointer items-center justify-between gap-4">
+              <span>
+                <span className="block text-sm font-medium">Puede fiar</span>
+                <span className="block text-xs text-ink-2">{balance > 0 ? `Hoy debe ${formatMoney(balance)}.` : "Solo a clientes de confianza."}</span>
+              </span>
+              <input type="checkbox" role="switch" checked={creditOn} onChange={(e) => { setCreditOn(e.target.checked); setLimitError(null); }} aria-label="Puede fiar" className="peer sr-only" />
+              <span aria-hidden className="relative h-[31px] w-[51px] shrink-0 rounded-full bg-black/10 transition peer-checked:bg-ok peer-focus-visible:ring-4 peer-focus-visible:ring-accent-soft after:absolute after:left-[2px] after:top-[2px] after:size-[27px] after:rounded-full after:bg-white after:shadow after:transition peer-checked:after:translate-x-5" />
+            </label>
+            {creditOn && (
+              <div className="mt-3">
+                <Label htmlFor={`${uid}-limit`}>Cupo máximo</Label>
+                <MoneyInput id={`${uid}-limit`} value={limit} onValue={(x) => { setLimit(x); setLimitError(null); }} placeholder="Ej. 200.000" error={limitError} aria-label="Cupo máximo de fiado" />
+                {!limitError && <p className="mt-1 text-[12.5px] text-ink-2">Lo máximo que puede deber. Al llegar al cupo no se le fía más hasta que abone.</p>}
+              </div>
+            )}
+            {!creditOn && limitError && <p className="mt-1 text-[12.5px] text-danger">{limitError}</p>}
+          </fieldset>
+        )}
+
         {formError && <p role="alert" className="mt-4 rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{formError}</p>}
         <div className="mt-5 flex gap-2">
           <Button type="button" variant="secondary" size="lg" className="flex-1" onClick={onClose}>Cancelar</Button>
           <Button type="submit" size="lg" className="flex-1" pending={pending} pendingText={editing ? "Guardando…" : "Creando…"}>{editing ? "Guardar cambios" : "Crear cliente"}</Button>
         </div>
       </form>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

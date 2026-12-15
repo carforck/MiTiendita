@@ -1,7 +1,7 @@
 import Link from "next/link";
 import clsx from "clsx";
 import {
-  ArrowDownRight, ArrowUpRight, Boxes, ChevronRight, CircleCheck, Hourglass, Minus, PackagePlus, Percent, Receipt,
+  ArrowDownRight, ArrowUpRight, Boxes, ChevronRight, HandCoins, CircleCheck, Hourglass, Minus, PackagePlus, Percent, Receipt,
   ReceiptText, ShoppingBag, ShoppingBasket, Truck, Wallet, type LucideIcon,
 } from "lucide-react";
 import { IconTile, TINT } from "@/components/icons";
@@ -100,6 +100,7 @@ export type Alert = { href: string; icon: LucideIcon; color: keyof typeof TINT; 
 export function buildAlerts(d: Data, lowCount: number): Alert[] {
   const alerts: Alert[] = [];
   if (lowCount) alerts.push({ href: "/productos", icon: Boxes, color: "amber", title: `${lowCount} ${lowCount === 1 ? "producto" : "productos"} con stock bajo`, detail: d.lowStock.slice(0, 2).map((p) => p.name).join(", ") + (lowCount > 2 ? "…" : "") });
+  if (d.receivables.count) alerts.push({ href: "/clientes?f=por-cobrar", icon: HandCoins, color: "pink", title: `Por cobrar: ${formatMoney(d.receivables.total)} en ${d.receivables.count} ${d.receivables.count === 1 ? "cliente" : "clientes"}`, detail: "Fiado pendiente · mira quién debe y cóbrale por WhatsApp" });
   if (d.expenses.pending.count) alerts.push({ href: "/gastos?f=pendientes", icon: Hourglass, color: "purple", title: `${d.expenses.pending.count} ${d.expenses.pending.count === 1 ? "gasto" : "gastos"} por aprobar`, detail: formatMoney(d.expenses.pending.total) });
   if (d.expenses.cur.supplierRejected) alerts.push({ href: "/gastos", icon: ReceiptText, color: "red", title: "Pagos rechazados por revisar", detail: `${formatMoney(d.expenses.cur.supplierRejected)} salieron de la caja` });
   for (const c of d.openCash) alerts.push({ href: "/caja", icon: Wallet, color: "orange", title: `Caja de ${c.name.split(" ")[0]} abierta`, detail: `Desde las ${formatTime(c.openedAt)}` });

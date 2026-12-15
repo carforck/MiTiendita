@@ -92,3 +92,25 @@ export function settlePayments(
   const cashApplied = settled.filter((p) => p.kind === "cash").reduce((s, p) => s + p.applied, 0);
   return { ok: true, payments: settled.filter((p) => p.applied > 0 || p.kind !== "cash"), change, cashApplied };
 }
+
+/**
+ * Cobro con fiado opcional: `credit` queda debiendo el cliente y el resto se liquida con los métodos
+ * (`settlePayments` sobre lo que falta). Si todo es fiado, no lleva pagos.
+ * El fiado no es un método de pago: no se guarda en sale_payments ni entra a la caja.
+ */
+export function settleSale(
+  total: Cents,
+  credit: Cents,
+  payments: PaymentInput[],
+  methods: PaymentMethodInfo[],
+): { ok: true; payments: SettledPayment[]; change: Cents; cashApplied: Cents; credit: Cents } | { ok: false; error: PaymentError | { code: "credit_excede" } | { code: "credit_sin_pagos" } } {
+  if (!Number.isSafeInteger(credit) || credit < 0) return { ok: false, error: { code: "invalid_payment" } };
+  if (credit > total) return { ok: false, error: { code: "credit_excede" } };
+  const due = total - credit;
+  if (due === 0) {
+    if (payments.some((p) => p.amount !== 0)) return { ok: false, error: { code: "credit_sin_pagos" } };
+    return { ok: true, payments: [], change: 0, cashApplied: 0, credit };
+  }
+  const r = settlePayments(due, payments, methods);
+  return r.ok ? { ...r, credit } : r;
+}

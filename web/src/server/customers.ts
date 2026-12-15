@@ -6,6 +6,7 @@ import { changedFields, docBase, searchTerms, validateCustomer, type CustomerDat
 import { audit } from "./audit";
 import type { SessionUser } from "./auth";
 import { BizError, isUniqueViolation } from "./errors";
+import { applyCreditTerms, type CreditTermsInput } from "./credit";
 
 export type CustomerRef = { id: number; name: string; docId: string | null };
 export interface CustomerStats {
@@ -66,6 +67,7 @@ export async function listCustomers(user: SessionUser, q?: string | null, limit 
   const rows = await db
     .select({
       id: c.id, name: c.name, docId: c.docId, phone: c.phone, email: c.email, createdAt: c.createdAt, active: c.active,
+      creditEnabled: c.creditEnabled, creditBalance: c.creditBalance,
       purchases: sql<number>`coalesce(${st.purchases}, 0)`.mapWith(Number),
       spent: sql<number>`coalesce(${st.spent}, 0)`.mapWith(Number),
       lastPurchase: st.lastPurchase,
@@ -146,7 +148,7 @@ async function onUniqueViolation<T>(fn: () => Promise<T>, docId: string | null):
   }
 }
 
-export async function createCustomer(user: SessionUser, input: CustomerInput): Promise<CustomerRef> {
+export async function createCustomer(user: SessionUser, input: CustomerInput, credit?: CreditTermsInput | null): Promise<CustomerRef> {
   if (!can(user.role, "sale.create")) throw new BizError("forbidden", "No tienes permiso para crear clientes.");
   const v = validateCustomer(input);
   if (!v.ok) throw invalid(v.errors);
@@ -157,13 +159,14 @@ export async function createCustomer(user: SessionUser, input: CustomerInput): P
         if (data.docId) await assertDocFree(tx, data.docId);
         const [row] = await tx.insert(c).values(data).returning({ id: c.id, name: c.name, docId: c.docId });
         await audit(tx, user, "create", "client", row.id, `Creó el cliente ${label(data)}`, { after: data });
+        if (credit) await applyCreditTerms(tx, user, row.id, credit); // valida permiso (solo admin) y deja su auditoría
         return row;
       }),
     data.docId,
   );
 }
 
-export async function updateCustomer(user: SessionUser, id: number, input: CustomerInput): Promise<CustomerRef & { changed: boolean }> {
+export async function updateCustomer(user: SessionUser, id: number, input: CustomerInput, credit?: CreditTermsInput | null): Promise<CustomerRef & { changed: boolean }> {
   if (!can(user.role, "sale.create")) throw new BizError("forbidden", "No tienes permiso para editar clientes.");
   if (!Number.isInteger(id) || id <= 0) throw new BizError("not_found", "Cliente no encontrado.");
   const [current] = await db.select().from(c).where(eq(c.id, id));
@@ -178,7 +181,8 @@ export async function updateCustomer(user: SessionUser, id: number, input: Custo
         if (!locked) throw new BizError("not_found", "Cliente no encontrado.");
         const before: CustomerData = { name: locked.name, docId: locked.docId, phone: locked.phone, email: locked.email };
         const fields = changedFields(before, data);
-        if (fields.length === 0) return { id, name: locked.name, docId: locked.docId, changed: false };
+        const creditChanged = credit ? await applyCreditTerms(tx, user, id, credit) : false;
+        if (fields.length === 0) return { id, name: locked.name, docId: locked.docId, changed: creditChanged };
         if (data.docId && data.docId !== locked.docId) await assertDocFree(tx, data.docId, id);
         // sales.customerName es copia histórica: no se reescribe
         await tx.update(c).set(data).where(eq(c.id, id));

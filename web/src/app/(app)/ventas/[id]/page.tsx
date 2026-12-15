@@ -39,7 +39,7 @@ export default async function VentaPage({ params }: PageProps<"/ventas/[id]">) {
       <Link href="/ventas" className="mb-3 inline-flex items-center gap-1 text-sm text-accent"><ChevronLeft className="size-4" /> Ventas</Link>
       <PageHeader
         title={`Venta #${s.id}`}
-        subtitle={<>{formatDateTime(s.createdAt)} · {row.seller} · {s.customerName} {s.status === "voided" && <Badge tone="danger">Anulada</Badge>}</>}
+        subtitle={<>{formatDateTime(s.createdAt)} · {row.seller} · {s.customerName} {s.creditAmount > 0 && <Badge tone="warn">Fiada</Badge>} {s.status === "voided" && <Badge tone="danger">Anulada</Badge>}</>}
         actions={s.status === "completed" ? (<>
           <ReceiptButton
             customer={buyer}
@@ -47,7 +47,10 @@ export default async function VentaPage({ params }: PageProps<"/ventas/[id]">) {
             receipt={{
               saleId: s.id, at: s.createdAt, cashier: row.seller, customer: s.customerName, total: s.total, change: s.change,
               lines: lines.map((l) => ({ name: l.name, quantity: l.quantity, price: l.unitPrice, amount: l.net })),
-              payments: payments.map(({ p, name }) => ({ name: `${name}${p.channel ? ` · ${p.channel}` : ""}`, amount: p.tendered })),
+              payments: [
+                ...payments.map(({ p, name }) => ({ name: `${name}${p.channel ? ` · ${p.channel}` : ""}`, amount: p.tendered })),
+                ...(s.creditAmount > 0 ? [{ name: "Fiado (queda debiendo)", amount: s.creditAmount }] : []),
+              ],
             }}
           />
           {(can(user.role, "sale.void") || can(user.role, "return.create")) && <SaleActions
@@ -56,6 +59,7 @@ export default async function VentaPage({ params }: PageProps<"/ventas/[id]">) {
             canReturn={can(user.role, "return.create")}
             lines={lines.map((l) => ({ id: l.id, name: l.name, pending: l.quantity - l.returnedQty }))}
             methods={methods}
+            credit={s.creditAmount > 0 ? { amount: s.creditAmount, customer: s.customerName } : null}
           />}
         </>) : undefined}
       />
@@ -86,6 +90,7 @@ export default async function VentaPage({ params }: PageProps<"/ventas/[id]">) {
           <Row k="IVA incluido" v={formatMoney(s.tax)} muted />
           <Row k="Total" v={formatMoney(s.total)} strong />
           {payments.map(({ p, name }) => <Row key={p.id} k={`${name}${p.channel ? ` · ${p.channel}` : ""}${p.reference ? ` (${p.reference})` : ""}`} v={formatMoney(p.tendered)} muted />)}
+          {s.creditAmount > 0 && <Row k={`Fiado a ${s.customerName}`} v={formatMoney(s.creditAmount)} muted />}
           {s.change > 0 && <Row k="Vuelto" v={formatMoney(s.change)} muted />}
           {showCost && <Row k="Margen bruto" v={formatMoney(s.total - s.cost)} muted />}
           {returned > 0 && <Row k="Devuelto" v={`−${formatMoney(returned)}`} />}
@@ -94,7 +99,7 @@ export default async function VentaPage({ params }: PageProps<"/ventas/[id]">) {
       {returns.length > 0 && (
         <Card className="mt-4 p-5">
           <div className="mb-2 text-sm font-semibold">Devoluciones</div>
-          <ul className="space-y-1.5 text-sm">{returns.map(({ r, by }) => <li key={r.id} className="flex justify-between gap-3"><span>#{r.id} · {formatDateTime(r.createdAt)} · {by} · {r.reason}</span><span className="tabular">−{formatMoney(r.total)}</span></li>)}</ul>
+          <ul className="space-y-1.5 text-sm">{returns.map(({ r, by }) => <li key={r.id} className="flex justify-between gap-3"><span>#{r.id} · {formatDateTime(r.createdAt)} · {by} · {r.reason}</span><span className="tabular">−{formatMoney(r.total)}{r.creditAmount > 0 ? ` (${formatMoney(r.creditAmount)} rebajado del fiado)` : ""}</span></li>)}</ul>
         </Card>
       )}
     </div>

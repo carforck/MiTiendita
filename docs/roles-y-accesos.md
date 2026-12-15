@@ -26,6 +26,8 @@ Usuarios de prueba (solo local, creados por `npm run db:seed`):
 | Productos: foto (tomar o subir) y categorías | ✅ | ❌ | ✅ |
 | Compras y proveedores `/compras` | ✅ todas | ❌ | ✅ todas |
 | Clientes `/clientes` (ficha e historial) | ✅ todo el historial | ✅ solo sus ventas al cliente | ❌ |
+| Clientes · Fiado en la ficha (saldo, cupo, movimientos) | ✅ | ✅ (ve el saldo y los movimientos de toda la tienda, para poder cobrar) | ❌ |
+| Clientes · «Por cobrar» `/clientes?f=por-cobrar` | ✅ | ✅ | ❌ |
 | Kardex `/inventario` | ✅ | ❌ | ✅ |
 | Auditoría `/auditoria` | ✅ | ❌ | ❌ |
 | Usuarios `/usuarios` | ✅ | ❌ | ❌ |
@@ -49,6 +51,9 @@ Usuarios de prueba (solo local, creados por `npm run db:seed`):
 | Ver auditoría | `audit.view` | ✅ | ❌ | ❌ |
 | Gestionar usuarios (siempre queda al menos un admin activo) | `user.manage` | ✅ | ❌ | ❌ |
 | Configurar métodos de pago y sus canales | `settings.manage` | ✅ | ❌ | ❌ |
+| Vender a fiado (dentro del cupo del cliente) | `credit.sell` | ✅ | ✅ | ❌ |
+| Registrar abonos de fiado y cobrar por WhatsApp | `credit.collect` | ✅ | ✅ | ❌ |
+| Activar el fiado de un cliente y cambiar su cupo | `credit.manage` | ✅ | ❌ | ❌ |
 
 ## Diferencias frente al sistema PHP original (por la auditoría)
 
@@ -69,3 +74,14 @@ Productos, categorías, proveedores, clientes, usuarios y métodos de pago tiene
 - Quién puede hacerlo: productos y categorías → `product.manage`; proveedores → `purchase.manage`; clientes → solo admin (el cajero crea y edita, no borra); usuarios → `user.manage`; métodos de pago → `settings.manage`.
 - Reglas fijas: el efectivo no se elimina ni desactiva (es el único que da vuelto); debe quedar al menos un método activo y al menos un admin activo; nadie se elimina a sí mismo.
 - Todo queda en Auditoría (eliminar guarda una copia del registro, sin contraseñas).
+
+## Fiado (venta a crédito)
+
+- **Por defecto nadie tiene fiado.** El admin lo activa en *Clientes → ficha → Editar*: interruptor **«Puede fiar»** y **cupo máximo** (lo máximo que puede deber). Desactivarlo no borra la deuda: los abonos se siguen recibiendo.
+- **Cobrar a fiado** (cajero y admin): en el cobro aparece **Fiado** como una opción más. Exige cliente elegido con fiado activo y muestra lo que debe, el cupo y lo disponible. Se combina con otros métodos (p. ej. $10.000 en efectivo y el resto fiado). El servidor vuelve a validar el cupo con la fila del cliente bloqueada; si lo pasa, rechaza la venta con un mensaje que dice cuánto puede fiar todavía.
+- **El fiado es venta, pero no es dinero**: no entra al efectivo esperado ni a «Cobrado por método». En el Reporte X/Z sale como **«Vendido a fiado»**.
+- **Abonos** (cajero y admin): botón **«Registrar abono»** en la ficha, con monto (nunca más que el saldo) y método. En **efectivo exige turno abierto** y entra al cajón de quien lo registra (Reporte X/Z: **«+ Abonos de fiado»**). Con datáfono o transferencia no toca el cajón.
+- **Anular o devolver** una venta fiada rebaja el saldo del cliente en lo que aún deba de esa venta; si ya lo había abonado, ese dinero se le devuelve (efectivo en la anulación, el método elegido en la devolución).
+- **Cobrar por WhatsApp**: abre WhatsApp con un mensaje amable con el nombre de la tienda y el saldo (necesita el celular del cliente).
+- **Por cobrar**: lista de quienes deben, por saldo, con la antigüedad de la deuda más vieja. En el Inicio del admin aparece **«Por cobrar: $X en N clientes»**.
+- **Auditoría**: venta fiada, abono, cambio de cupo o activación, y la rebaja por anulación/devolución quedan registrados.

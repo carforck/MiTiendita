@@ -2,6 +2,7 @@ import "server-only";
 import { productImageUrl } from "@/lib/images";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
+import { receivablesSummary } from "./credit";
 
 const TZ = "America/Bogota";
 type Row = Record<string, unknown>;
@@ -110,7 +111,7 @@ export async function dashboardRange(userId: number | null, range: Range) {
       group by category order by total desc`),
     rows<{ count: number; total: number }>(sql`select count(*) as count, coalesce(sum(amount),0) as total from expenses e where status='pending' and ${ownE}`),
   ]);
-  const [cur, prev, salesBy, retBy, byMethodRows, byChannelRows, byCategoryRows, byHourRows, topRows, low] = await Promise.all([
+  const [cur, prev, salesBy, retBy, byMethodRows, byChannelRows, byCategoryRows, byHourRows, topRows, low, receivables] = await Promise.all([
     totals(curLo, curHi),
     totals(prevLo, prevHi),
     // Ventas agrupadas por día o por hora (según el período)
@@ -145,6 +146,7 @@ export async function dashboardRange(userId: number | null, range: Range) {
       where s.status='completed' and s.created_at >= ${curLo} and s.created_at < ${curHi} and ${own}
       group by p.id, c.icon, c.color order by total desc limit 6`),
     lowStockAndCash(),
+    receivablesSummary(), // fiado: lo que deben los clientes hoy (no depende del período)
   ]);
 
   const sBy = new Map(salesBy.map((r) => [r.k, r]));
@@ -157,7 +159,7 @@ export async function dashboardRange(userId: number | null, range: Range) {
   const byHour = Array.from({ length: 17 }, (_, i) => i + 6).map((h) => ({ key: String(h), label: hourLabel(h), total: (hBy.get(h) ?? 0) / days, count: hBy.get(h) ?? 0 }));
 
   return {
-    range, from, to, days, cur, prev, series, byHour,
+    range, from, to, days, cur, prev, series, byHour, receivables,
     expenses: {
       cur: curExp, prev: prevExp,
       byCategory: expByCat.map((r) => ({ category: r.category, total: n(r.total) })),

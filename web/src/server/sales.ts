@@ -1,8 +1,9 @@
 import "server-only";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema, type Tx } from "@/db";
 import { priceCart } from "@/domain/pricing";
-import { paymentDetail, settlePayments, type PaymentInput } from "@/domain/payments";
+import { paymentDetail, settleSale, type PaymentInput } from "@/domain/payments";
+import { checkCredit, creditErrorMessage, creditRelief } from "@/domain/credit";
 import { findShortages } from "@/domain/stock";
 import { QUICK_MSG, validateQuickLine, type QuickLine } from "@/domain/quick-sale";
 import { computeReturn, validReason } from "@/domain/returns";
@@ -13,6 +14,7 @@ import type { SessionUser } from "./auth";
 import { lockOpenSession, openSessionOf } from "./cash";
 import { BizError, isUniqueViolation } from "./errors";
 import { moveStock } from "./stock";
+import { lockCustomer, postCreditMove } from "./credit";
 
 export interface CheckoutInput {
   checkoutId: string; // uuid generado por el POS al iniciar el carrito
@@ -22,6 +24,8 @@ export interface CheckoutInput {
   orderDiscount?: Cents;
   payments: PaymentInput[];
   customerId?: number | null;
+  /** Parte del total que queda fiada al cliente (exige cliente con fiado activo y cupo). El resto va en `payments`. */
+  credit?: Cents;
 }
 export interface CheckoutResult {
   saleId: number;
@@ -49,6 +53,10 @@ export async function checkout(user: SessionUser, input: CheckoutInput): Promise
   if (!/^[0-9a-f-]{36}$/i.test(input.checkoutId)) throw new BizError("invalid", "Identificador de cobro inválido.");
   const hasDiscount = (input.orderDiscount ?? 0) > 0 || input.items.some((i) => (i.discount ?? 0) > 0);
   if (hasDiscount && !can(user.role, "sale.discount")) throw new BizError("forbidden", "No tienes permiso para aplicar descuentos.");
+  const credit = input.credit ?? 0;
+  if (!Number.isSafeInteger(credit) || credit < 0) throw new BizError("invalid_credit", "El monto a fiar no es válido.");
+  if (credit > 0 && !can(user.role, "credit.sell")) throw new BizError("forbidden", "No tienes permiso para vender a fiado.");
+  if (credit > 0 && !input.customerId) throw new BizError("credit_no_customer", "Para fiar, elige primero el cliente.");
   if (!Array.isArray(input.items) || (input.quickItems !== undefined && !Array.isArray(input.quickItems))) throw new BizError("invalid", "Carrito no válido.");
   if ((input.quickItems?.length ?? 0) > 50) throw new BizError("invalid", "Demasiadas líneas de venta rápida.");
   const quick: QuickLine[] = (input.quickItems ?? []).map((q) => {
@@ -102,11 +110,13 @@ export async function checkout(user: SessionUser, input: CheckoutInput): Promise
       }
 
       const methods = await tx.select().from(schema.paymentMethods);
-      const settled = settlePayments(cart.total, input.payments, methods);
+      const settled = settleSale(cart.total, credit, input.payments ?? [], methods);
       if (!settled.ok) {
         const e = settled.error;
         const msg =
           e.code === "faltante" ? `Falta ${formatMoney(e.missing)} para completar el pago.`
+          : e.code === "credit_excede" ? "Lo fiado no puede pasar del total de la venta."
+          : e.code === "credit_sin_pagos" ? "Si todo queda fiado, no registres pagos."
           : e.code === "exceso_sin_efectivo" ? "Solo el efectivo puede superar el total (vuelto)."
           : e.code === "vuelto_excede_efectivo" ? "El vuelto no puede ser mayor que el efectivo recibido."
           : e.code === "sin_metodos" ? "No hay métodos de pago activos."
@@ -116,9 +126,16 @@ export async function checkout(user: SessionUser, input: CheckoutInput): Promise
 
       let customerName = "Consumidor final";
       if (input.customerId) {
-        const [c] = await tx.select().from(schema.customers).where(eq(schema.customers.id, input.customerId));
+        // Con fiado, la fila del cliente queda bloqueada hasta el final: el cupo no se pasa por dos cobros simultáneos
+        const q = tx.select().from(schema.customers).where(eq(schema.customers.id, input.customerId));
+        const [c] = credit > 0 ? await q.for("update") : await q;
         if (!c) throw new BizError("invalid", "Cliente no encontrado.");
         customerName = c.name;
+        if (credit > 0) {
+          if (!c.active) throw new BizError("credit_disabled", `${c.name} está inactivo: no se le puede fiar.`);
+          const chk = checkCredit({ enabled: c.creditEnabled, limit: c.creditLimit, balance: c.creditBalance }, credit);
+          if (!chk.ok) throw new BizError(chk.error.code, creditErrorMessage(chk.error, c.name), chk.error.code === "credit_limit" ? { ...chk.error } : undefined);
+        }
       }
 
       const [sale] = await tx
@@ -135,6 +152,7 @@ export async function checkout(user: SessionUser, input: CheckoutInput): Promise
           total: cart.total,
           cost: cart.cost,
           change: settled.change,
+          creditAmount: credit,
         })
         .returning();
 
@@ -151,9 +169,16 @@ export async function checkout(user: SessionUser, input: CheckoutInput): Promise
         if (!d.ok) throw new BizError("invalid_payment", d.message);
         return d;
       });
-      await tx.insert(schema.salePayments).values(settled.payments.map((p, i) => ({
-        saleId: sale.id, methodId: p.methodId, tendered: p.tendered, applied: p.applied, channel: details[i].channel, reference: details[i].reference,
-      })));
+      if (settled.payments.length) {
+        await tx.insert(schema.salePayments).values(settled.payments.map((p, i) => ({
+          saleId: sale.id, methodId: p.methodId, tendered: p.tendered, applied: p.applied, channel: details[i].channel, reference: details[i].reference,
+        })));
+      }
+      let creditAfter: number | null = null;
+      if (credit > 0) {
+        const r = await postCreditMove(tx, { customerId: input.customerId!, type: "sale", amount: credit, userId: user.id, saleId: sale.id, cashSessionId: session.id });
+        creditAfter = r.after;
+      }
       for (const l of cart.lines) {
         if (l.productId === null) continue; // venta rápida: no hay inventario que mover
         await moveStock(tx, { productId: l.productId, delta: -l.quantity, type: "sale", userId: user.id, refType: "sale", refId: sale.id });
@@ -163,8 +188,10 @@ export async function checkout(user: SessionUser, input: CheckoutInput): Promise
       }
       const quickLines = cart.lines.filter((l) => l.productId === null);
       const quickNote = quickLines.length ? ` · venta rápida: ${quickLines.map((l) => `${l.quantity > 1 ? `${l.quantity} × ` : ""}${l.name} ${formatMoney(l.net)}`).join(", ")}` : "";
-      await audit(tx, user, "create", "sale", sale.id, `Venta #${sale.id} por ${formatMoney(cart.total)}${quickNote}`, {
+      const creditNote = credit > 0 ? ` · fiado ${formatMoney(credit)} a ${customerName} (queda debiendo ${formatMoney(creditAfter!)})` : "";
+      await audit(tx, user, "create", "sale", sale.id, `Venta #${sale.id} por ${formatMoney(cart.total)}${creditNote}${quickNote}`, {
         total: cart.total, discount: cart.discount, payments: settled.payments, change: settled.change,
+        ...(credit > 0 ? { credit, customerId: input.customerId, creditBalanceAfter: creditAfter } : {}),
         ...(quickLines.length ? { quick: quickLines.map((l) => ({ name: l.name, quantity: l.quantity, unitPrice: l.unitPrice, net: l.net, categoryId: l.categoryId })) } : {}),
       });
       return { saleId: sale.id, total: cart.total, change: settled.change, replayed: false };
@@ -195,25 +222,45 @@ export async function voidSale(user: SessionUser, saleId: number, reason: string
       .from(schema.salePayments)
       .innerJoin(schema.paymentMethods, eq(schema.paymentMethods.id, schema.salePayments.methodId))
       .where(eq(schema.salePayments.saleId, saleId));
-    const cash = pays.filter((p) => p.kind === "cash").reduce((s, p) => s + p.applied, 0);
-    if (cash > 0) {
-      // El efectivo sale del turno original si sigue abierto; si no, del turno del que anula
-      let sessionId: number | null = null;
+    let cash = pays.filter((p) => p.kind === "cash").reduce((s, p) => s + p.applied, 0);
+    const hasCredit = sale.creditAmount > 0 && sale.customerId !== null;
+    // Turno donde sale el efectivo: el original si sigue abierto; si no, el del que anula.
+    // Se bloquea ANTES que el cliente (mismo orden que el cobro) para no cruzar bloqueos.
+    let sessionId: number | null = null;
+    if (cash > 0 || hasCredit) {
       if (sale.cashSessionId) {
         const [orig] = await tx.select().from(schema.cashSessions).where(eq(schema.cashSessions.id, sale.cashSessionId));
         if (orig && !orig.closedAt) sessionId = orig.id;
       }
       sessionId ??= (await openSessionOf(user.id, tx))?.id ?? null;
+      if (sessionId) await lockOpenSession(tx, sessionId);
+    }
+    // Fiado: se rebaja del saldo lo que el cliente aún deba; si ya lo había abonado, ese dinero se le devuelve en efectivo
+    let relief = { toCredit: 0, toRefund: 0 };
+    if (hasCredit) {
+      const cust = await lockCustomer(tx, sale.customerId!);
+      relief = creditRelief(sale.creditAmount, sale.creditAmount, cust.creditBalance);
+      cash += relief.toRefund;
+    }
+    if (cash > 0) {
       if (!sessionId) throw new BizError("no_cash", "La caja de esa venta ya cerró: abre tu caja para registrar la salida de efectivo.");
-      await lockOpenSession(tx, sessionId);
       await tx.insert(schema.cashMoves).values({ sessionId, type: "void", amount: cash, saleId, userId: user.id, note: reason.trim() });
+    }
+    let creditAfter: number | null = null;
+    if (relief.toCredit > 0) {
+      const r = await postCreditMove(tx, { customerId: sale.customerId!, type: "void", amount: relief.toCredit, userId: user.id, saleId, note: reason.trim() });
+      creditAfter = r.after;
     }
     for (const l of lines) {
       if (l.productId === null) continue; // venta rápida: no devuelve nada al inventario
       await moveStock(tx, { productId: l.productId, delta: l.quantity, type: "sale_void", userId: user.id, refType: "sale", refId: saleId, reason: reason.trim() });
     }
     await tx.update(schema.sales).set({ status: "voided", voidedAt: new Date(), voidedBy: user.id, voidReason: reason.trim() }).where(eq(schema.sales.id, saleId));
-    await audit(tx, user, "void", "sale", saleId, `Anuló venta #${saleId} (${formatMoney(sale.total)}): ${reason.trim()}`);
+    const creditNote = sale.creditAmount > 0
+      ? ` · fiado: rebajó ${formatMoney(relief.toCredit)} del saldo de ${sale.customerName}${creditAfter !== null ? ` (queda ${formatMoney(creditAfter)})` : ""}${relief.toRefund > 0 ? `, devolvió ${formatMoney(relief.toRefund)} ya abonados` : ""}`
+      : "";
+    await audit(tx, user, "void", "sale", saleId, `Anuló venta #${saleId} (${formatMoney(sale.total)}): ${reason.trim()}${creditNote}`,
+      sale.creditAmount > 0 ? { credit: sale.creditAmount, creditRelief: relief, creditBalanceAfter: creditAfter } : undefined);
     return { already: false };
   });
 }
@@ -232,7 +279,7 @@ export async function createReturn(user: SessionUser, input: ReturnInput) {
   try {
     return await db.transaction(async (tx) => {
       const [dup] = await tx.select().from(schema.saleReturns).where(eq(schema.saleReturns.token, input.token));
-      if (dup) return { returnId: dup.id, total: dup.total, replayed: true };
+      if (dup) return { returnId: dup.id, total: dup.total, credit: dup.creditAmount, refunded: dup.total - dup.creditAmount, replayed: true };
 
       const [sale] = await tx.select().from(schema.sales).where(eq(schema.sales.id, input.saleId)).for("update");
       if (!sale) throw new BizError("not_found", "Venta no encontrada.");
@@ -251,12 +298,21 @@ export async function createReturn(user: SessionUser, input: ReturnInput) {
       let sessionId: number | null = null;
       if (method.kind === "cash") {
         sessionId = (await openSessionOf(user.id, tx))?.id ?? null;
-        if (!sessionId) throw new BizError("no_cash", "Abre la caja para reembolsar en efectivo.");
-        await lockOpenSession(tx, sessionId);
+        if (sessionId) await lockOpenSession(tx, sessionId); // turno antes que cliente, como en el cobro
       }
+      // Venta fiada: la devolución rebaja primero lo que el cliente aún debe de esa venta; solo el resto se reembolsa
+      let relief = { toCredit: 0, toRefund: r.total };
+      if (sale.creditAmount > 0 && sale.customerId) {
+        const [prev] = await tx.select({ v: sql<number>`coalesce(sum(${schema.saleReturns.creditAmount}), 0)`.mapWith(Number) })
+          .from(schema.saleReturns).where(eq(schema.saleReturns.saleId, sale.id));
+        const cust = await lockCustomer(tx, sale.customerId);
+        relief = creditRelief(r.total, sale.creditAmount - (prev?.v ?? 0), cust.creditBalance);
+      }
+      if (method.kind === "cash" && relief.toRefund > 0 && !sessionId) throw new BizError("no_cash", "Abre la caja para reembolsar en efectivo.");
+      if (relief.toRefund === 0) sessionId = null; // todo se rebajó del fiado: no sale efectivo
       const [ret] = await tx
         .insert(schema.saleReturns)
-        .values({ token: input.token, saleId: sale.id, userId: user.id, reason: input.reason.trim(), total: r.total, refundMethodId: method.id, cashSessionId: sessionId })
+        .values({ token: input.token, saleId: sale.id, userId: user.id, reason: input.reason.trim(), total: r.total, creditAmount: relief.toCredit, refundMethodId: method.id, cashSessionId: sessionId })
         .returning();
       for (const it of r.items) {
         const l = lines.find((x) => x.id === it.lineId)!;
@@ -267,14 +323,22 @@ export async function createReturn(user: SessionUser, input: ReturnInput) {
           .where(and(eq(schema.saleLines.id, l.id), eq(schema.saleLines.returnedQty, l.returnedQty)));
         if (it.productId !== null) await moveStock(tx, { productId: it.productId, delta: it.quantity, type: "return", userId: user.id, refType: "return", refId: ret.id, reason: input.reason.trim() });
       }
-      if (sessionId) await tx.insert(schema.cashMoves).values({ sessionId, type: "refund", amount: r.total, returnId: ret.id, saleId: sale.id, userId: user.id });
-      await audit(tx, user, "create", "sale_return", ret.id, `Devolución #${ret.id} de venta #${sale.id} por ${formatMoney(r.total)}`, { items: r.items });
-      return { returnId: ret.id, total: r.total, replayed: false };
+      if (sessionId) await tx.insert(schema.cashMoves).values({ sessionId, type: "refund", amount: relief.toRefund, returnId: ret.id, saleId: sale.id, userId: user.id });
+      let creditAfter: number | null = null;
+      if (relief.toCredit > 0) {
+        const m = await postCreditMove(tx, { customerId: sale.customerId!, type: "return", amount: relief.toCredit, userId: user.id, saleId: sale.id, returnId: ret.id, note: input.reason.trim() });
+        creditAfter = m.after;
+      }
+      const creditNote = relief.toCredit > 0 ? ` (rebajó ${formatMoney(relief.toCredit)} del fiado de ${sale.customerName}, queda ${formatMoney(creditAfter!)}; reembolsado ${formatMoney(relief.toRefund)})` : "";
+      await audit(tx, user, "create", "sale_return", ret.id, `Devolución #${ret.id} de venta #${sale.id} por ${formatMoney(r.total)}${creditNote}`, {
+        items: r.items, ...(relief.toCredit > 0 ? { creditRelief: relief, creditBalanceAfter: creditAfter } : {}),
+      });
+      return { returnId: ret.id, total: r.total, credit: relief.toCredit, refunded: relief.toRefund, replayed: false };
     });
   } catch (e) {
     if (isUniqueViolation(e)) {
       const [dup] = await db.select().from(schema.saleReturns).where(eq(schema.saleReturns.token, input.token));
-      if (dup) return { returnId: dup.id, total: dup.total, replayed: true };
+      if (dup) return { returnId: dup.id, total: dup.total, credit: dup.creditAmount, refunded: dup.total - dup.creditAmount, replayed: true };
     }
     throw e;
   }

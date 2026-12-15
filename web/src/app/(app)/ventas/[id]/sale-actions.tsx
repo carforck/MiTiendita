@@ -7,9 +7,11 @@ import { Button, Input, Label } from "@/components/ui";
 import { toast } from "@/components/toast";
 import { formatMoney } from "@/domain/money";
 
-export function SaleActions({ saleId, canVoid, canReturn, lines, methods }: {
+export function SaleActions({ saleId, canVoid, canReturn, lines, methods, credit = null }: {
   saleId: number; canVoid: boolean; canReturn: boolean;
   lines: { id: number; name: string; pending: number }[]; methods: { id: number; name: string }[];
+  /** Venta fiada: la anulación o devolución rebaja el saldo del cliente. */
+  credit?: { amount: number; customer: string } | null;
 }) {
   const [mode, setMode] = useState<"void" | "return" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -38,11 +40,16 @@ export function SaleActions({ saleId, canVoid, canReturn, lines, methods }: {
               const r = mode === "void"
                 ? await toast.promise(voidSaleAction(saleId, reason), {
                   loading: `Anulando la venta #${saleId}…`, loadingDetail: "Reponiendo stock y ajustando la caja",
-                  success: { message: `Venta #${saleId} anulada`, detail: "Stock repuesto · queda en auditoría" }, error: () => null,
+                  success: { message: `Venta #${saleId} anulada`, detail: credit ? `Stock repuesto · se rebajó el fiado de ${credit.customer}` : "Stock repuesto · queda en auditoría" }, error: () => null,
                 })
                 : await toast.promise(returnAction({ token, saleId, reason, refundMethodId: Number(fd.get("method")), items: Object.entries(qty).map(([lineId, quantity]) => ({ lineId: Number(lineId), quantity })) }), {
                   loading: "Registrando devolución…",
-                  success: (d) => ({ message: `Devolución registrada · ${units} ${units === 1 ? "unidad" : "unidades"}`, detail: `Reembolso ${formatMoney(d.total)}${method ? ` en ${method}` : ""} · stock repuesto` }), error: () => null,
+                  success: (d) => ({
+                    message: `Devolución registrada · ${units} ${units === 1 ? "unidad" : "unidades"}`,
+                    detail: d.credit > 0
+                      ? `${formatMoney(d.credit)} rebajado del fiado${d.refunded > 0 ? ` · reembolso ${formatMoney(d.refunded)}${method ? ` en ${method}` : ""}` : ""} · stock repuesto`
+                      : `Reembolso ${formatMoney(d.total)}${method ? ` en ${method}` : ""} · stock repuesto`,
+                  }), error: () => null,
                 });
               if (r.ok) close(); else setError(r.message);
             }); }}
@@ -50,7 +57,7 @@ export function SaleActions({ saleId, canVoid, canReturn, lines, methods }: {
             <button type="button" onClick={close} className="absolute right-4 top-4 rounded-full bg-surface-2 p-1.5 text-ink-2" aria-label="Cerrar"><X className="size-4" /></button>
             <h2 id="dlg-title" className="text-lg font-semibold">{mode === "void" ? "Anular venta" : "Registrar devolución"}</h2>
             {mode === "void" ? (
-              <p className="text-sm text-ink-2">Se repone el stock de todos los productos y, si hubo efectivo, se registra la salida en caja. Queda en auditoría.</p>
+              <p className="text-sm text-ink-2">Se repone el stock de todos los productos y, si hubo efectivo, se registra la salida en caja. Queda en auditoría.{credit && <> Lo fiado ({formatMoney(credit.amount)}) se rebaja del saldo de <b className="font-medium text-ink">{credit.customer}</b>; si ya lo había abonado, se le devuelve en efectivo.</>}</p>
             ) : (
               <>
                 <ul className="space-y-2">
@@ -61,7 +68,8 @@ export function SaleActions({ saleId, canVoid, canReturn, lines, methods }: {
                     </li>
                   ))}
                 </ul>
-                <div><Label htmlFor="method">Reembolsar con</Label>
+                {credit && <p className="rounded-xl bg-warn/10 px-3 py-2 text-[13px] text-[#a35a00]">Venta fiada: lo devuelto se rebaja primero de lo que {credit.customer} aún debe de esta venta. Solo el resto se reembolsa con el método elegido.</p>}
+                <div><Label htmlFor="method">{credit ? "Reembolsar el resto con" : "Reembolsar con"}</Label>
                   <select id="method" name="method" className="h-10 w-full rounded-xl border border-line bg-surface-2 px-3 text-sm">{methods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>
                 </div>
               </>

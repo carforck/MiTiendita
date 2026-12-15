@@ -1,7 +1,7 @@
 import type { Cents } from "./money";
 
 /** Movimientos de caja del turno. Los montos son positivos; el tipo define el signo. */
-export type CashMoveType = "opening" | "sale" | "refund" | "void" | "cash_in" | "cash_out" | "expense";
+export type CashMoveType = "opening" | "sale" | "refund" | "void" | "cash_in" | "cash_out" | "expense" | "credit_payment";
 export const CASH_SIGN: Record<CashMoveType, 1 | -1> = {
   opening: 1,
   sale: 1,
@@ -10,6 +10,7 @@ export const CASH_SIGN: Record<CashMoveType, 1 | -1> = {
   void: -1,
   cash_out: -1,
   expense: -1,
+  credit_payment: 1, // abono de fiado en efectivo
 };
 
 /**
@@ -64,6 +65,7 @@ export function sessionBreakdown(moves: BreakdownMove[]) {
       opening: sum((m) => inDrawer(m) && m.type === "opening"),
       sales: sum((m) => inDrawer(m) && m.type === "sale"),
       refunds: sum((m) => inDrawer(m) && (m.type === "refund" || m.type === "void")),
+      creditPayments: sum((m) => inDrawer(m) && m.type === "credit_payment"),
       cashIn: sum((m) => inDrawer(m) && m.type === "cash_in"),
       cashOut: sum((m) => inDrawer(m) && m.type === "cash_out"),
       expenses: sum((m) => inDrawer(m) && m.type === "expense" && m.expenseKind !== "supplier_payment"),

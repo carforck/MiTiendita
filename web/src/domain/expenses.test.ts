@@ -76,7 +76,7 @@ describe("Arqueo por bolsillo (cajón y fondo aparte)", () => {
   });
   it("desglose del turno", () => {
     const b = sessionBreakdown(moves);
-    expect(b.drawer).toEqual({ opening: 100_000_00, sales: 80_000_00, refunds: 0, cashIn: 0, cashOut: 5_000_00, expenses: 12_000_00, supplierPayments: 30_000_00, expected: 133_000_00 });
+    expect(b.drawer).toEqual({ opening: 100_000_00, sales: 80_000_00, creditPayments: 0, refunds: 0, cashIn: 0, cashOut: 5_000_00, expenses: 12_000_00, supplierPayments: 30_000_00, expected: 133_000_00 });
     expect(b.fund).toEqual({ opening: 200_000_00, paid: 150_000_00, expected: 50_000_00 });
   });
   it("cierre doble", () => {

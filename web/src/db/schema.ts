@@ -8,7 +8,9 @@ export const roleEnum = pgEnum("role", ["admin", "cajero", "comprador"]);
 export const methodKindEnum = pgEnum("method_kind", ["cash", "other"]);
 export const saleStatusEnum = pgEnum("sale_status", ["completed", "voided"]);
 export const stockMoveEnum = pgEnum("stock_move_type", ["sale", "sale_void", "return", "purchase", "adjust_in", "adjust_out", "initial"]);
-export const cashMoveEnum = pgEnum("cash_move_type", ["opening", "sale", "refund", "void", "cash_in", "cash_out", "expense"]);
+export const cashMoveEnum = pgEnum("cash_move_type", ["opening", "sale", "refund", "void", "cash_in", "cash_out", "expense", "credit_payment"]);
+/** Libro del fiado: venta fiada suma; abono, anulación y devolución restan. */
+export const creditMoveEnum = pgEnum("credit_move_type", ["sale", "payment", "void", "return"]);
 export const expenseKindEnum = pgEnum("expense_kind", ["expense", "supplier_payment"]);
 export const expenseStatusEnum = pgEnum("expense_status", ["pending", "approved", "rejected"]);
 export const paidFromEnum = pgEnum("paid_from", ["drawer", "fund", "other"]);
@@ -101,7 +103,45 @@ export const customers = pgTable("customers", {
   email: text("email"),
   active: boolean("active").notNull().default(true),
   createdAt: createdAt(),
-});
+  // Fiado: por defecto el cliente no tiene. El saldo es caché del libro customer_credit_moves y solo se
+  // escribe con la fila del cliente bloqueada (FOR UPDATE), en la misma transacción que el movimiento.
+  creditEnabled: boolean("credit_enabled").notNull().default(false),
+  creditLimit: money("credit_limit").notNull().default(0),
+  creditBalance: money("credit_balance").notNull().default(0),
+}, (t) => [
+  check("credit_limit_non_negative", sql`${t.creditLimit} >= 0`),
+  check("credit_balance_non_negative", sql`${t.creditBalance} >= 0`),
+]);
+
+/**
+ * Libro del fiado (solo inserción). `amount` siempre positivo; el tipo define el signo.
+ * `balanceAfter` = saldo del cliente después del movimiento (el último coincide con customers.credit_balance).
+ */
+export const customerCreditMoves = pgTable(
+  "customer_credit_moves",
+  {
+    id: serial("id").primaryKey(),
+    customerId: integer("customer_id").notNull().references(() => customers.id),
+    type: creditMoveEnum("type").notNull(),
+    amount: money("amount").notNull(),
+    balanceAfter: money("balance_after").notNull(),
+    saleId: integer("sale_id").references(() => sales.id),
+    returnId: integer("return_id").references(() => saleReturns.id),
+    methodId: integer("method_id").references(() => paymentMethods.id), // abono: con qué pagó
+    channel: text("channel"),
+    reference: text("reference"),
+    cashSessionId: integer("cash_session_id").references(() => cashSessions.id),
+    note: text("note"),
+    userId: integer("user_id").notNull().references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("credit_move_amount_positive", sql`${t.amount} > 0`),
+    check("credit_move_balance_non_negative", sql`${t.balanceAfter} >= 0`),
+    index("credit_moves_customer_idx").on(t.customerId, t.id),
+    index("credit_moves_session_idx").on(t.cashSessionId),
+  ],
+);
 
 export const cashSessions = pgTable(
   "cash_sessions",
@@ -145,6 +185,8 @@ export const sales = pgTable(
     total: money("total").notNull(),
     cost: money("cost").notNull(),
     change: money("change").notNull(),
+    // Parte del total que quedó fiada (no es dinero recibido: no va a sale_payments ni a la caja)
+    creditAmount: money("credit_amount").notNull().default(0),
     createdAt: createdAt(),
     voidedAt: timestamp("voided_at", { withTimezone: true }),
     voidedBy: integer("voided_by").references(() => users.id),
@@ -188,6 +230,8 @@ export const saleReturns = pgTable("sale_returns", {
   reason: text("reason").notNull(),
   total: money("total").notNull(),
   refundMethodId: integer("refund_method_id").notNull().references(() => paymentMethods.id),
+  // Parte de `total` que se rebajó del fiado del cliente en vez de reembolsarse (lo reembolsado es total − creditAmount)
+  creditAmount: money("credit_amount").notNull().default(0),
   cashSessionId: integer("cash_session_id").references(() => cashSessions.id),
   createdAt: createdAt(),
 });

@@ -62,7 +62,9 @@ export default async function TurnoReportPage({ params }: PageProps<"/caja/turno
         <Section title="Ventas por método">
           {r.byMethod.length === 0 && <p className="text-ink-2">Sin ventas en el turno.</p>}
           {r.byMethod.map((m) => <Line key={m.name} label={`${m.name} (${m.count})`} value={formatMoney(m.total)} />)}
+          {r.credit.sold.count > 0 && <Line label={`Vendido a fiado (${r.credit.sold.count})`} value={formatMoney(r.credit.sold.total)} />}
           <Line strong label={`Total vendido (${r.sales.count} ${r.sales.count === 1 ? "venta" : "ventas"})`} value={formatMoney(r.sales.total)} />
+          {r.credit.sold.count > 0 && <p className="mt-0.5 text-[11px] text-ink-2">Lo fiado es venta, pero no es dinero recibido: no entra a la caja.</p>}
           {r.voided.count > 0 && <Line label={`Ventas anuladas (${r.voided.count})`} value={formatMoney(r.voided.total)} />}
         </Section>
 
@@ -77,6 +79,7 @@ export default async function TurnoReportPage({ params }: PageProps<"/caja/turno
           <Line label="Fondo inicial" value={formatMoney(d.opening)} />
           <Line label="+ Ventas en efectivo" value={formatMoney(d.sales)} />
           <Line label="− Devoluciones y anulaciones" value={formatMoney(d.refunds)} />
+          <Line label="+ Abonos de fiado" value={formatMoney(d.creditPayments)} />
           <Line label="+ Entradas" value={formatMoney(d.cashIn)} />
           <Line label="− Salidas" value={formatMoney(d.cashOut)} />
           <Line label="− Gastos" value={formatMoney(d.expenses)} />
@@ -84,6 +87,13 @@ export default async function TurnoReportPage({ params }: PageProps<"/caja/turno
           {hideExpected
             ? <div className="mt-1 flex items-center justify-between border-t border-dashed border-line pt-1.5 font-semibold"><span>Efectivo esperado</span><span className="inline-flex items-center gap-1 font-normal text-ink-2"><EyeOff className="size-3.5" /> Se ve al cerrar</span></div>
             : <Line strong border label="Efectivo esperado" value={formatMoney(r.expected)} />}        </Section>
+
+        {r.credit.payments.length > 0 && (
+          <Section title="Abonos de fiado">
+            {r.credit.payments.map((p) => <Line key={p.name} label={`${p.name} (${p.count})${p.cash ? " · al cajón" : ""}`} value={formatMoney(p.total)} />)}
+            <Line strong label={`Total abonado (${r.credit.payments.reduce((s, p) => s + p.count, 0)})`} value={formatMoney(r.credit.payments.reduce((s, p) => s + p.total, 0))} />
+          </Section>
+        )}
 
         {r.otherExpenses.count > 0 && (
           <Section title="Gastos pagados con otra plata">

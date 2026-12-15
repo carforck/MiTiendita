@@ -1,12 +1,12 @@
 import { desc } from "drizzle-orm";
-import { Archive, ArchiveRestore, Trash2, Ban, CircleCheck, CircleX, DollarSign, KeyRound, LogIn, Pencil, Plus, ReceiptText, RotateCcw, SlidersHorizontal, UserCog, Wallet, Truck, Factory } from "lucide-react";
+import { Archive, ArchiveRestore, Trash2, Ban, CircleCheck, CircleX, DollarSign, KeyRound, LogIn, Pencil, Plus, ReceiptText, RotateCcw, SlidersHorizontal, UserCog, Wallet, Truck, Factory, HandCoins } from "lucide-react";
 import { db, schema } from "@/db";
 import { requirePage } from "@/server/auth";
 import { Card, Empty, PageHeader } from "@/components/ui";
 import { formatDateTime } from "@/lib/format";
 
 export const metadata = { title: "Auditoría" };
-const ICON: Record<string, typeof Plus> = { create: Plus, update: Pencil, price_change: DollarSign, role_change: UserCog, password_reset: KeyRound, password_help: KeyRound, password_change: KeyRound, delete: Trash2, deactivate: Archive, activate: ArchiveRestore, void: Ban, stock_adjustment: SlidersHorizontal, open: Wallet, close: Wallet, cash_in: Wallet, cash_out: Wallet, login: LogIn };
+const ICON: Record<string, typeof Plus> = { create: Plus, update: Pencil, price_change: DollarSign, role_change: UserCog, password_reset: KeyRound, password_help: KeyRound, password_change: KeyRound, delete: Trash2, deactivate: Archive, activate: ArchiveRestore, void: Ban, stock_adjustment: SlidersHorizontal, open: Wallet, close: Wallet, cash_in: Wallet, cash_out: Wallet, login: LogIn, credit_terms: HandCoins, credit_payment: HandCoins };
 
 export default async function AuditoriaPage() {
   await requirePage("audit.view");

@@ -14,7 +14,7 @@ import { CloseFlow } from "./close-flow";
 import { ExpenseButton, type SupplierOption } from "../gastos/expense-sheet";
 import { ExpenseList, type ExpenseItem } from "../gastos/expense-list";
 
-const LABEL: Record<CashMoveType, string> = { opening: "Fondo inicial", sale: "Venta", refund: "Reembolso", void: "Anulación", cash_in: "Entrada", cash_out: "Salida", expense: "Gasto" };
+const LABEL: Record<CashMoveType, string> = { opening: "Fondo inicial", sale: "Venta", refund: "Reembolso", void: "Anulación", cash_in: "Entrada", cash_out: "Salida", expense: "Gasto", credit_payment: "Abono de fiado" };
 
 type Breakdown = ReturnType<typeof sessionBreakdown>;
 type Move = { id: number; type: CashMoveType; amount: number; pocket: Pocket; expenseKind: "expense" | "supplier_payment" | null; note: string | null; saleId: number | null; at: string };
@@ -94,6 +94,7 @@ export function CashPanel({ session, moves, breakdown, expenses, suppliers, canE
             <Row label="Fondo inicial" value={d.opening} />
             <Row label="Ventas en efectivo" value={d.sales} sign="+" />
             {d.refunds > 0 && <Row label="Devoluciones y anulaciones" value={d.refunds} sign="−" />}
+            {d.creditPayments > 0 && <Row label="Abonos de fiado" value={d.creditPayments} sign="+" />}
             {d.cashIn > 0 && <Row label="Entradas" value={d.cashIn} sign="+" />}
             {d.cashOut > 0 && <Row label="Salidas" value={d.cashOut} sign="−" />}
             <Row label="Gastos pagados de la caja" value={d.expenses} sign="−" />
