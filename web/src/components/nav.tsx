@@ -122,7 +122,7 @@ export function Nav({ user, devMode = false, badges }: { user: { name: string; r
             <div className="grid size-8 shrink-0 place-items-center rounded-full bg-accent-soft text-xs font-semibold text-accent">{initials}</div>
             <div className="min-w-0 flex-1">
               <div className="truncate text-sm font-medium">{user.name}</div>
-              <div className="text-xs text-ink-2">{ROLE_LABEL[user.role]} · Mi perfil</div>
+              <div className="truncate text-xs text-ink-2">{ROLE_LABEL[user.role]}</div>
             </div>
           </Link>
           {!devMode && <form action={logoutAction}>

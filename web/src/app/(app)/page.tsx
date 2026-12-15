@@ -52,7 +52,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
         <span className="inline-flex items-center gap-1.5 text-sm text-ink-2 first-letter:uppercase"><CalendarRange className="size-4" /> {period}</span>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Kpi icon={<Tile c="green"><TrendingUp className="size-4" /></Tile>} label="Ventas netas" value={formatMoney(d.cur.net)} delta={<Delta cur={d.cur.net} prev={d.prev.net} label={vs} />}
           hint={d.cur.returns ? `Descontadas ${formatMoney(d.cur.returns)} en devoluciones` : undefined} />
         <Kpi icon={<Tile c="indigo"><Percent className="size-4" /></Tile>} label="Margen bruto" value={formatMoney(d.cur.margin)} delta={<Delta cur={d.cur.margin} prev={d.prev.margin} label={vs} />}
@@ -63,7 +63,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
       </div>
 
       {/* Gastos y utilidad: margen bruto − gastos aprobados. Los pagos a proveedores van aparte (pagan mercancía). */}
-      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
+      <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         <Card className="p-5">
           <div className="flex items-center gap-2.5 text-[13px] font-medium text-ink-2"><Tile c="green"><Wallet className="size-4" /></Tile>Utilidad del período</div>
           <div className={clsx("tabular mt-2 text-[26px] font-semibold tracking-tight", d.expenses.profit < 0 && "text-danger")}>{formatMoney(d.expenses.profit)}</div>
@@ -105,8 +105,8 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
         </div>
       </div>
 
-      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <Card className="p-5 lg:col-span-2">
+      <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-3">
+        <Card className="p-5 xl:col-span-2">
           <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="text-sm font-semibold">{range === "hoy" ? "Ventas netas por hora" : "Ventas netas por día"}</h2>
             {best && best.total > 0 && <span className="text-xs text-ink-2">Mejor {range === "hoy" ? "hora" : "día"}: <b className="font-medium text-ink">{range === "hoy" ? series.find((s) => s.key === best.key)?.title : dayLong.format(new Date(best.key))}</b> · {formatMoney(best.total)}</span>}
@@ -127,7 +127,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
         </Card>
       </div>
 
-      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
+      <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-3">
         <Card className="p-5">
           <h2 className="mb-4 text-sm font-semibold">Ventas por categoría</h2>
           {d.byCategory.length ? <ShareBars items={d.byCategory} /> : <p className="text-sm text-ink-2">Sin ventas en el período.</p>}
@@ -151,8 +151,8 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
         </Card>
       </div>
 
-      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <Card className="p-5 lg:col-span-2">
+      <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-3">
+        <Card className="p-5 xl:col-span-2">
           <div className="mb-3 flex items-center justify-between text-sm font-semibold"><h2>Stock bajo</h2><Link href="/productos" className="text-xs font-normal text-accent">Ver todo</Link></div>
           <ul className="grid gap-x-6 gap-y-2.5 text-sm sm:grid-cols-2">
             {d.lowStock.map((p) => (
