@@ -1,13 +1,14 @@
 import { type Cents, MAX_SALE_CENTS, mulDivRound } from "./money";
 
 export interface CartLineInput {
-  productId: number;
+  productId: number | null; // null = venta rápida por monto (sin producto; nunca se fusiona con otra línea)
   name: string;
   quantity: number; // entero ≥ 1
   unitPrice: Cents; // precio de venta vigente (IVA incluido), leído del servidor (R02)
   unitCost: Cents; // costo vigente: se congela para margen real
   taxRate: number; // % IVA incluido en el precio (0, 5, 19)
   discount?: Cents; // descuento de la línea (monto total, no unitario)
+  categoryId?: number | null; // solo venta rápida: categoría elegida por el cajero
 }
 
 export interface PricedLine extends Required<CartLineInput> {
@@ -37,16 +38,17 @@ export function priceCart(
   orderDiscount: Cents = 0,
 ): { ok: true; cart: PricedCart } | { ok: false; error: PricingError } {
   if (input.length === 0) return { ok: false, error: "empty_cart" };
-  const merged = new Map<number, Required<CartLineInput>>();
-  for (const l of input) {
+  const merged = new Map<number | string, Required<CartLineInput>>();
+  for (const [i, l] of input.entries()) {
     if (!Number.isInteger(l.quantity) || l.quantity < 1 || l.quantity > 100_000) return { ok: false, error: "invalid_quantity" };
     const d = l.discount ?? 0;
     if (!Number.isInteger(d) || d < 0) return { ok: false, error: "invalid_discount" };
-    const prev = merged.get(l.productId);
+    const key = l.productId ?? `rapida-${i}`;
+    const prev = merged.get(key);
     if (prev) {
       prev.quantity += l.quantity;
       prev.discount += d;
-    } else merged.set(l.productId, { ...l, discount: d });
+    } else merged.set(key, { ...l, discount: d, categoryId: l.categoryId ?? null });
   }
   const lines = [...merged.values()].map((l) => {
     const gross = l.quantity * l.unitPrice;
@@ -77,6 +79,7 @@ export function priceCart(
       unitPrice: l.unitPrice,
       unitCost: l.unitCost,
       taxRate: l.taxRate,
+      categoryId: l.categoryId,
       discount: l.discount + shares[i],
       gross: l.gross,
       net,

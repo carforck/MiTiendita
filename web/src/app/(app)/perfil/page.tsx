@@ -1,13 +1,15 @@
 import Link from "next/link";
-import { CalendarDays, ChevronRight, CircleCheck, CircleX, KeyRound, LogOut, Receipt, ShieldCheck, Wallet } from "lucide-react";
+import { CalendarDays, ChevronRight, CircleCheck, CircleX, Grid3x3, KeyRound, LogOut, Receipt, ShieldCheck, Wallet } from "lucide-react";
 import { authDisabled, requirePage } from "@/server/auth";
 import { myProfile } from "@/server/profile";
+import { hasPin } from "@/server/users";
 import { logoutAction } from "@/app/actions";
 import { PERMISSIONS, ROLE_LABEL, can } from "@/domain/permissions";
 import { PERMISSION_LABEL } from "@/domain/users";
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { formatDateTime, formatMoney, formatTime } from "@/lib/format";
 import { PasswordForm } from "./password-form";
+import { PinForm } from "./pin-form";
 
 export const metadata = { title: "Mi perfil" };
 
@@ -20,7 +22,7 @@ const ROLE_TONE = { admin: "accent", cajero: "ok", comprador: "warn" } as const;
 
 export default async function PerfilPage() {
   const user = await requirePage();
-  const p = await myProfile(user);
+  const [p, pin] = await Promise.all([myProfile(user), hasPin(user.id)]);
   const initials = user.name.split(" ").map((w) => w[0]).slice(0, 2).join("");
   const sells = can(user.role, "sale.create");
 
@@ -94,6 +96,11 @@ export default async function PerfilPage() {
             <h3 className="mb-3 flex items-center gap-2 font-semibold"><KeyRound className="size-4 text-accent" /> Cambiar contraseña</h3>
             {authDisabled && <p className="mb-3 text-sm text-ink-2">En modo prueba no se usa contraseña.</p>}
             <PasswordForm disabled={authDisabled} />
+          </Card>
+
+          <Card className="p-5" id="pin-desbloqueo">
+            <h3 className="mb-2 flex items-center gap-2 font-semibold"><Grid3x3 className="size-4 text-accent" /> PIN de desbloqueo</h3>
+            <PinForm hasPin={pin} noPassword={authDisabled} />
           </Card>
 
           {sells && (

@@ -1,7 +1,12 @@
 import "server-only";
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { db, schema, type Tx } from "@/db";
-import { closeDouble, closeText, expectedByPocket, expectedCash } from "@/domain/cash";
+import {
+  JUSTIFICATION_MIN, JUSTIFY_THRESHOLD, closeDouble, closeText, expectedByPocket, expectedCash, needsJustification,
+  parseDenominations, sessionBreakdown, sumDenominations, type DenominationCount,
+} from "@/domain/cash";
+import { can } from "@/domain/permissions";
 import { formatMoney } from "@/domain/money";
 import type { Cents } from "@/domain/money";
 import { audit } from "./audit";
@@ -62,13 +67,31 @@ export async function cashInOut(user: SessionUser, type: "cash_in" | "cash_out",
   });
 }
 
+export interface CloseOptions {
+  /** Conteo del cajón por denominación (cierre ciego). Si viene, su suma debe ser igual a `counted`. */
+  denominations?: DenominationCount | null;
+  /** Obligatoria si la diferencia del cajón o del fondo pasa de JUSTIFY_THRESHOLD. */
+  justification?: string | null;
+}
+
 /**
- * Cierra el turno con arqueo. Si el turno tuvo fondo aparte, `fundCounted` es obligatorio y se cuadra por separado.
+ * Cierra el turno con arqueo (cierre ciego: el cajero manda su conteo sin haber visto lo esperado).
+ * Si el turno tuvo fondo aparte, `fundCounted` es obligatorio y se cuadra por separado.
+ * Si la diferencia pasa del umbral y no hay justificación, NO cierra: deja el intento en auditoría y
+ * responde `needs_justification` con la diferencia, para que el cajero la explique sin poder recontar.
  * Compatible con la firma anterior `closeCash(user, counted, notes)`.
  */
-export async function closeCash(user: SessionUser, counted: Cents, notes: string, fundCounted?: Cents | null) {
+export async function closeCash(user: SessionUser, counted: Cents, notes: string, fundCounted?: Cents | null, opts: CloseOptions = {}) {
   if (!Number.isInteger(counted) || counted < 0) throw new BizError("invalid", "El conteo no es válido.");
-  return db.transaction(async (tx) => {
+  let detail: DenominationCount | null = null;
+  if (opts.denominations !== undefined && opts.denominations !== null) {
+    detail = parseDenominations(opts.denominations);
+    if (!detail) throw new BizError("invalid", "El conteo por billetes y monedas no es válido.");
+    if (sumDenominations(detail) !== counted) throw new BizError("invalid", "El total no coincide con el conteo por billetes y monedas.");
+  }
+  const justification = (opts.justification ?? "").trim().slice(0, 500);
+
+  const r = await db.transaction(async (tx) => {
     const s = await openSessionOf(user.id, tx);
     if (!s) throw new BizError("no_cash", "No tienes caja abierta.");
     await lockOpenSession(tx, s.id); // si otro envío ya la cerró, falla aquí en vez de pisar el cierre
@@ -79,22 +102,119 @@ export async function closeCash(user: SessionUser, counted: Cents, notes: string
     }
     const r = closeDouble(expectedByPocket(moves), { drawer: counted, fund: fundCounted }, hasFund);
     const { expected, difference, status } = r.drawer;
+    const must = needsJustification(difference) || (!!r.fund && needsJustification(r.fund.difference));
+    if (must && justification.length < JUSTIFICATION_MIN) return { pending: true as const, sessionId: s.id, r };
+
     await tx
       .update(schema.cashSessions)
       .set({
-        closedAt: new Date(), expected, counted, difference, notes: notes.trim() || null,
+        closedAt: new Date(), closedBy: user.id, expected, counted, difference, notes: notes.trim() || null,
+        countedDetail: detail, justification: must ? justification : justification || null,
         ...(r.fund ? { fundExpected: r.fund.expected, fundCounted: r.fund.counted, fundDifference: r.fund.difference } : {}),
       })
       .where(eq(schema.cashSessions.id, s.id));
     await audit(
       tx, user, "close", "cash_session", s.id,
       `Cerró caja #${s.id}: esperado ${expected / 100}, contado ${counted / 100} (${status})` +
-        (r.fund ? `; fondo aparte esperado ${r.fund.expected / 100}, contado ${r.fund.counted / 100} (${r.fund.status})` : ""),
-      { expected, counted, difference, status, ...(r.fund ? { fund: r.fund } : {}) },
+        (r.fund ? `; fondo aparte esperado ${r.fund.expected / 100}, contado ${r.fund.counted / 100} (${r.fund.status})` : "") +
+        (justification ? `. Justificación: ${justification}` : ""),
+      { expected, counted, difference, status, denominations: detail, justification: justification || null, ...(r.fund ? { fund: r.fund } : {}) },
     );
-    return {
-      expected, counted, difference, status, fund: r.fund,
-      message: `Cajón: ${closeText(r.drawer, formatMoney)}` + (r.fund ? ` · Fondo aparte: ${closeText(r.fund, formatMoney)}` : ""),
-    };
+    return { pending: false as const, sessionId: s.id, r };
   });
+
+  const { expected, counted: c, difference, status } = r.r.drawer;
+  const fund = r.r.fund;
+  if (r.pending) {
+    // El conteo ya quedó confirmado: se registra aunque no se cierre, así recontar después queda a la vista
+    await db.transaction((tx) =>
+      audit(tx, user, "close_count", "cash_session", r.sessionId,
+        `Conteo ciego de caja #${r.sessionId}: contado ${c / 100}, ${status} de ${Math.abs(difference) / 100}; falta justificar la diferencia`,
+        { expected, counted: c, difference, status, denominations: detail, ...(fund ? { fund } : {}) }),
+    );
+    throw new BizError(
+      "needs_justification",
+      `La diferencia pasa de ${formatMoney(JUSTIFY_THRESHOLD)}: explica qué pasó para poder cerrar.`,
+      { expected, counted: c, difference, status, fund: fund ? { expected: fund.expected, counted: fund.counted, difference: fund.difference, status: fund.status } : null },
+    );
+  }
+  return {
+    sessionId: r.sessionId, expected, counted: c, difference, status, fund,
+    message: `Cajón: ${closeText(r.r.drawer, formatMoney)}` + (fund ? ` · Fondo aparte: ${closeText(fund, formatMoney)}` : ""),
+  };
 }
+
+/* ───────────────────────── Reportes X (parcial) y Z (cierre) ───────────────────────── */
+
+/**
+ * Corte del turno: X si sigue abierto (se calcula al momento, no cierra nada), Z si ya cerró (usa lo guardado en el cierre).
+ * Solo lo ve quien abrió el turno o quien tiene `cash.audit`. null si no existe o no le corresponde.
+ */
+export async function shiftReport(viewer: SessionUser, sessionId: number) {
+  if (!Number.isInteger(sessionId) || sessionId <= 0) return null;
+  const closer = alias(schema.users, "closer");
+  const [row] = await db
+    .select({ s: schema.cashSessions, openedBy: schema.users.name, closedBy: closer.name })
+    .from(schema.cashSessions)
+    .innerJoin(schema.users, eq(schema.users.id, schema.cashSessions.userId))
+    .leftJoin(closer, eq(closer.id, schema.cashSessions.closedBy))
+    .where(eq(schema.cashSessions.id, sessionId));
+  if (!row) return null;
+  const s = row.s;
+  if (s.userId !== viewer.id && !can(viewer.role, "cash.audit")) return null;
+
+  const sales = schema.sales;
+  const inShift = eq(sales.cashSessionId, s.id);
+  const [[tot], byMethod, [voided], returns, moves, [exp]] = await Promise.all([
+    db.select({ n: sql<number>`count(*)::int`, total: sql<number>`coalesce(sum(${sales.total}),0)::bigint` }).from(sales).where(and(inShift, eq(sales.status, "completed"))),
+    db.select({ name: schema.paymentMethods.name, n: sql<number>`count(distinct ${sales.id})::int`, total: sql<number>`coalesce(sum(${schema.salePayments.applied}),0)::bigint` })
+      .from(schema.salePayments)
+      .innerJoin(sales, eq(sales.id, schema.salePayments.saleId))
+      .innerJoin(schema.paymentMethods, eq(schema.paymentMethods.id, schema.salePayments.methodId))
+      .where(and(inShift, eq(sales.status, "completed")))
+      .groupBy(schema.paymentMethods.name).orderBy(schema.paymentMethods.name),
+    db.select({ n: sql<number>`count(*)::int`, total: sql<number>`coalesce(sum(${sales.total}),0)::bigint` }).from(sales).where(and(inShift, eq(sales.status, "voided"))),
+    db.select({ name: schema.paymentMethods.name, n: sql<number>`count(*)::int`, total: sql<number>`coalesce(sum(${schema.saleReturns.total}),0)::bigint` })
+      .from(schema.saleReturns)
+      .innerJoin(schema.paymentMethods, eq(schema.paymentMethods.id, schema.saleReturns.refundMethodId))
+      .where(eq(schema.saleReturns.cashSessionId, s.id))
+      .groupBy(schema.paymentMethods.name).orderBy(schema.paymentMethods.name),
+    db.select({ type: schema.cashMoves.type, amount: schema.cashMoves.amount, pocket: schema.cashMoves.pocket, expenseKind: schema.expenses.kind })
+      .from(schema.cashMoves)
+      .leftJoin(schema.expenses, eq(schema.expenses.id, schema.cashMoves.expenseId))
+      .where(eq(schema.cashMoves.sessionId, s.id)),
+    // Gastos pagados con otra plata (no salen del cajón) pero registrados en el turno
+    db.select({ n: sql<number>`count(*)::int`, total: sql<number>`coalesce(sum(${schema.expenses.amount}),0)::bigint` })
+      .from(schema.expenses).where(and(eq(schema.expenses.sessionId, s.id), eq(schema.expenses.paidFrom, "other"))),
+  ]);
+  const b = sessionBreakdown(moves);
+  const hasFund = s.fundOpening > 0 || moves.some((m) => m.pocket === "fund");
+  const closed = s.closedAt !== null;
+  const n = (v: number | string) => Number(v);
+  return {
+    kind: closed ? ("Z" as const) : ("X" as const),
+    id: s.id,
+    userId: s.userId,
+    openedBy: row.openedBy,
+    closedBy: row.closedBy ?? (closed ? row.openedBy : null),
+    openedAt: s.openedAt.toISOString(),
+    closedAt: s.closedAt?.toISOString() ?? null,
+    sales: { count: tot.n, total: n(tot.total) },
+    byMethod: byMethod.map((m) => ({ name: m.name, count: m.n, total: n(m.total) })),
+    voided: { count: voided.n, total: n(voided.total) },
+    returns: returns.map((r) => ({ name: r.name, count: r.n, total: n(r.total) })),
+    otherExpenses: { count: exp.n, total: n(exp.total) },
+    drawer: b.drawer,
+    fund: hasFund ? b.fund : null,
+    // Z: lo que quedó guardado al cerrar; X: lo que debería haber en este momento
+    expected: closed ? (s.expected ?? b.drawer.expected) : b.drawer.expected,
+    close: closed
+      ? {
+          counted: s.counted, difference: s.difference, notes: s.notes, justification: s.justification,
+          detail: (s.countedDetail as DenominationCount | null) ?? null,
+          fund: hasFund ? { expected: s.fundExpected, counted: s.fundCounted, difference: s.fundDifference } : null,
+        }
+      : null,
+  };
+}
+export type ShiftReport = NonNullable<Awaited<ReturnType<typeof shiftReport>>>;

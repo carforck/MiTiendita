@@ -2,7 +2,7 @@ import type { Cents } from "./money";
 
 export interface SoldLine {
   lineId: number;
-  productId: number;
+  productId: number | null; // null = venta rápida (no vuelve al inventario)
   quantity: number;
   net: Cents; // neto congelado de la línea (tras descuentos)
   returnedQty: number;
@@ -17,9 +17,9 @@ export type ReturnError = "empty" | "invalid_quantity" | "exceeds_pending" | "un
 export function computeReturn(
   lines: SoldLine[],
   request: { lineId: number; quantity: number }[],
-): { ok: true; items: { lineId: number; productId: number; quantity: number; amount: Cents }[]; total: Cents } | { ok: false; error: ReturnError } {
+): { ok: true; items: { lineId: number; productId: number | null; quantity: number; amount: Cents }[]; total: Cents } | { ok: false; error: ReturnError } {
   const byId = new Map(lines.map((l) => [l.lineId, l]));
-  const items: { lineId: number; productId: number; quantity: number; amount: Cents }[] = [];
+  const items: { lineId: number; productId: number | null; quantity: number; amount: Cents }[] = [];
   for (const r of request) {
     if (r.quantity === 0) continue;
     if (!Number.isInteger(r.quantity) || r.quantity < 0) return { ok: false, error: "invalid_quantity" };

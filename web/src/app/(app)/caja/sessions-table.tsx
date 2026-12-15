@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { FileText } from "lucide-react";
 import { Badge, Card, Empty } from "@/components/ui";
 import { formatDateTime, formatMoney } from "@/lib/format";
 
@@ -22,11 +24,12 @@ export function SessionsTable({ rows }: { rows: Row[] }) {
           <th className="px-4 py-3 text-right font-medium">Gastos y pagos</th>
           <th className="px-4 py-3 text-right font-medium">Esperado</th><th className="px-4 py-3 text-right font-medium">Contado</th><th className="px-4 py-3 text-right font-medium">Diferencia</th>
           <th className="px-4 py-3 text-right font-medium">Fondo aparte</th>
+          <th className="relative px-4 py-3 text-right font-medium"><span className="sr-only">Corte</span></th>
         </tr></thead>
         <tbody className="tabular divide-y divide-line">
           {rows.map((r) => (
             <tr key={r.id}>
-              <td className="px-4 py-3">#{r.id}</td>
+              <td className="px-4 py-3"><Link href={`/caja/turno/${r.id}`} className="font-medium text-accent">#{r.id}</Link></td>
               <td className="whitespace-nowrap px-4 py-3">{r.userName}</td>
               <td className="whitespace-nowrap px-4 py-3 text-ink-2">{formatDateTime(new Date(r.openedAt))}</td>
               <td className="px-4 py-3 text-right">{r.spent ? formatMoney(r.spent) : <span className="text-ink-3">—</span>}</td>
@@ -37,6 +40,11 @@ export function SessionsTable({ rows }: { rows: Row[] }) {
                 {r.fundOpening > 0 ? (
                   <span className="inline-flex items-center gap-2"><span className="text-xs text-ink-2">{formatMoney(r.fundOpening)}</span><Diff closed={r.closedAt !== null} difference={r.fundDifference} /></span>
                 ) : <span className="text-ink-3">—</span>}
+              </td>
+              <td className="whitespace-nowrap px-4 py-3 text-right">
+                <Link href={`/caja/turno/${r.id}`} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[13px] font-medium text-accent hover:bg-accent-soft" aria-label={`Ver el corte ${r.closedAt ? "Z" : "X"} del turno ${r.id}`}>
+                  <FileText className="size-3.5" /> {r.closedAt ? "Corte Z" : "Corte X"}
+                </Link>
               </td>
             </tr>
           ))}

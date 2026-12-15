@@ -131,10 +131,11 @@ export async function dashboardRange(userId: number | null, range: Range) {
       where m.channels is not null and s.status='completed' and s.created_at >= ${curLo} and s.created_at < ${curHi} and ${own}
       group by 1 order by total desc`),
     rows<{ name: string; color: string; icon: string; total: number }>(sql`
-      select c.name, c.color, c.icon, sum(sl.net - sl.returned_amount) as total
-      from sales s join sale_lines sl on sl.sale_id=s.id join products p on p.id=sl.product_id join categories c on c.id=p.category_id
+      select coalesce(c.name, 'Sin categoría') as name, coalesce(c.color, 'gray') as color, coalesce(c.icon, 'package') as icon, sum(sl.net - sl.returned_amount) as total
+      from sales s join sale_lines sl on sl.sale_id=s.id left join products p on p.id=sl.product_id
+      left join categories c on c.id=coalesce(sl.category_id, p.category_id) -- la venta rápida trae su categoría (o ninguna)
       where s.status='completed' and s.created_at >= ${curLo} and s.created_at < ${curHi} and ${own}
-      group by c.id order by total desc`),
+      group by c.id, c.name, c.color, c.icon order by total desc`),
     rows<{ h: number; count: number }>(sql`
       select extract(hour from ${local(sql`s.created_at`)})::int as h, count(*) as count
       from sales s where s.status='completed' and s.created_at >= ${curLo} and s.created_at < ${curHi} and ${own} group by 1`),

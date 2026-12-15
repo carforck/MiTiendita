@@ -4,6 +4,7 @@ import { db, schema, type Tx } from "@/db";
 import { priceCart } from "@/domain/pricing";
 import { paymentDetail, settlePayments, type PaymentInput } from "@/domain/payments";
 import { findShortages } from "@/domain/stock";
+import { QUICK_MSG, validateQuickLine, type QuickLine } from "@/domain/quick-sale";
 import { computeReturn, validReason } from "@/domain/returns";
 import { can } from "@/domain/permissions";
 import { formatMoney, type Cents } from "@/domain/money";
@@ -16,6 +17,8 @@ import { moveStock } from "./stock";
 export interface CheckoutInput {
   checkoutId: string; // uuid generado por el POS al iniciar el carrito
   items: { productId: number; quantity: number; discount?: Cents }[];
+  /** Venta rápida por monto: líneas sin producto (no mueven stock ni kardex). */
+  quickItems?: { description?: string; amount: Cents; quantity?: number; categoryId?: number | null }[];
   orderDiscount?: Cents;
   payments: PaymentInput[];
   customerId?: number | null;
@@ -46,6 +49,13 @@ export async function checkout(user: SessionUser, input: CheckoutInput): Promise
   if (!/^[0-9a-f-]{36}$/i.test(input.checkoutId)) throw new BizError("invalid", "Identificador de cobro inválido.");
   const hasDiscount = (input.orderDiscount ?? 0) > 0 || input.items.some((i) => (i.discount ?? 0) > 0);
   if (hasDiscount && !can(user.role, "sale.discount")) throw new BizError("forbidden", "No tienes permiso para aplicar descuentos.");
+  if (!Array.isArray(input.items) || (input.quickItems !== undefined && !Array.isArray(input.quickItems))) throw new BizError("invalid", "Carrito no válido.");
+  if ((input.quickItems?.length ?? 0) > 50) throw new BizError("invalid", "Demasiadas líneas de venta rápida.");
+  const quick: QuickLine[] = (input.quickItems ?? []).map((q) => {
+    const v = validateQuickLine(q);
+    if (!v.ok) throw new BizError("invalid_quick", QUICK_MSG[v.error]);
+    return v.line;
+  });
 
   try {
     return await db.transaction(async (tx) => {
@@ -57,9 +67,14 @@ export async function checkout(user: SessionUser, input: CheckoutInput): Promise
       await lockOpenSession(tx, session.id);
 
       const ids = [...new Set(input.items.map((i) => i.productId))].sort((a, b) => a - b);
-      if (ids.length === 0) throw new BizError("empty_cart", PRICING_MSG.empty_cart);
+      if (ids.length === 0 && quick.length === 0) throw new BizError("empty_cart", PRICING_MSG.empty_cart);
+      const catIds = [...new Set(quick.map((q) => q.categoryId).filter((c): c is number => c !== null))];
+      if (catIds.length) {
+        const cats = await tx.select({ id: schema.categories.id }).from(schema.categories).where(inArray(schema.categories.id, catIds));
+        if (cats.length !== catIds.length) throw new BizError("invalid_quick", QUICK_MSG.categoria);
+      }
       // Bloqueo en orden de id para evitar interbloqueos entre cajas
-      const prods = await tx.select().from(schema.products).where(inArray(schema.products.id, ids)).orderBy(asc(schema.products.id)).for("update");
+      const prods = ids.length ? await tx.select().from(schema.products).where(inArray(schema.products.id, ids)).orderBy(asc(schema.products.id)).for("update") : [];
       const byId = new Map(prods.map((p) => [p.id, p]));
       for (const id of ids) {
         const p = byId.get(id);
@@ -67,11 +82,15 @@ export async function checkout(user: SessionUser, input: CheckoutInput): Promise
       }
 
       // R02: precios y costos leídos del servidor, nunca del cliente
+      // Venta rápida: sin costo ni IVA conocidos (el monto lo digita el cajero)
       const priced = priceCart(
-        input.items.map((i) => {
-          const p = byId.get(i.productId)!;
-          return { productId: p.id, name: p.name, quantity: i.quantity, unitPrice: p.price, unitCost: p.cost, taxRate: p.taxRate, discount: i.discount ?? 0 };
-        }),
+        [
+          ...input.items.map((i) => {
+            const p = byId.get(i.productId)!;
+            return { productId: p.id, name: p.name, quantity: i.quantity, unitPrice: p.price, unitCost: p.cost, taxRate: p.taxRate, discount: i.discount ?? 0 };
+          }),
+          ...quick.map((q) => ({ productId: null, name: q.name, quantity: q.quantity, unitPrice: q.amount, unitCost: 0, taxRate: 0, categoryId: q.categoryId })),
+        ],
         input.orderDiscount ?? 0,
       );
       if (!priced.ok) throw new BizError(priced.error, PRICING_MSG[priced.error]);
@@ -121,7 +140,7 @@ export async function checkout(user: SessionUser, input: CheckoutInput): Promise
 
       await tx.insert(schema.saleLines).values(
         cart.lines.map((l) => ({
-          saleId: sale.id, productId: l.productId, name: l.name, quantity: l.quantity, unitPrice: l.unitPrice,
+          saleId: sale.id, productId: l.productId, categoryId: l.productId === null ? l.categoryId : null, name: l.name, quantity: l.quantity, unitPrice: l.unitPrice,
           unitCost: l.unitCost, taxRate: l.taxRate, discount: l.discount, net: l.net, tax: l.tax,
         })),
       );
@@ -136,13 +155,17 @@ export async function checkout(user: SessionUser, input: CheckoutInput): Promise
         saleId: sale.id, methodId: p.methodId, tendered: p.tendered, applied: p.applied, channel: details[i].channel, reference: details[i].reference,
       })));
       for (const l of cart.lines) {
+        if (l.productId === null) continue; // venta rápida: no hay inventario que mover
         await moveStock(tx, { productId: l.productId, delta: -l.quantity, type: "sale", userId: user.id, refType: "sale", refId: sale.id });
       }
       if (settled.cashApplied > 0) {
         await tx.insert(schema.cashMoves).values({ sessionId: session.id, type: "sale", amount: settled.cashApplied, saleId: sale.id, userId: user.id });
       }
-      await audit(tx, user, "create", "sale", sale.id, `Venta #${sale.id} por ${formatMoney(cart.total)}`, {
+      const quickLines = cart.lines.filter((l) => l.productId === null);
+      const quickNote = quickLines.length ? ` · venta rápida: ${quickLines.map((l) => `${l.quantity > 1 ? `${l.quantity} × ` : ""}${l.name} ${formatMoney(l.net)}`).join(", ")}` : "";
+      await audit(tx, user, "create", "sale", sale.id, `Venta #${sale.id} por ${formatMoney(cart.total)}${quickNote}`, {
         total: cart.total, discount: cart.discount, payments: settled.payments, change: settled.change,
+        ...(quickLines.length ? { quick: quickLines.map((l) => ({ name: l.name, quantity: l.quantity, unitPrice: l.unitPrice, net: l.net, categoryId: l.categoryId })) } : {}),
       });
       return { saleId: sale.id, total: cart.total, change: settled.change, replayed: false };
     });
@@ -186,6 +209,7 @@ export async function voidSale(user: SessionUser, saleId: number, reason: string
       await tx.insert(schema.cashMoves).values({ sessionId, type: "void", amount: cash, saleId, userId: user.id, note: reason.trim() });
     }
     for (const l of lines) {
+      if (l.productId === null) continue; // venta rápida: no devuelve nada al inventario
       await moveStock(tx, { productId: l.productId, delta: l.quantity, type: "sale_void", userId: user.id, refType: "sale", refId: saleId, reason: reason.trim() });
     }
     await tx.update(schema.sales).set({ status: "voided", voidedAt: new Date(), voidedBy: user.id, voidReason: reason.trim() }).where(eq(schema.sales.id, saleId));
@@ -241,7 +265,7 @@ export async function createReturn(user: SessionUser, input: ReturnInput) {
           .update(schema.saleLines)
           .set({ returnedQty: l.returnedQty + it.quantity, returnedAmount: l.returnedAmount + it.amount })
           .where(and(eq(schema.saleLines.id, l.id), eq(schema.saleLines.returnedQty, l.returnedQty)));
-        await moveStock(tx, { productId: it.productId, delta: it.quantity, type: "return", userId: user.id, refType: "return", refId: ret.id, reason: input.reason.trim() });
+        if (it.productId !== null) await moveStock(tx, { productId: it.productId, delta: it.quantity, type: "return", userId: user.id, refType: "return", refId: ret.id, reason: input.reason.trim() });
       }
       if (sessionId) await tx.insert(schema.cashMoves).values({ sessionId, type: "refund", amount: r.total, returnId: ret.id, saleId: sale.id, userId: user.id });
       await audit(tx, user, "create", "sale_return", ret.id, `Devolución #${ret.id} de venta #${sale.id} por ${formatMoney(r.total)}`, { items: r.items });

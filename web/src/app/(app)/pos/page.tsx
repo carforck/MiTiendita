@@ -3,7 +3,7 @@ import { db, schema } from "@/db";
 import { requirePage } from "@/server/auth";
 import { openSessionOf } from "@/server/cash";
 import { can } from "@/domain/permissions";
-import { productImageUrl } from "@/lib/images";
+import { methodQrUrl, productImageUrl } from "@/lib/images";
 import { PosClient as Pos } from "./pos-client";
 import { whatsappEnabled } from "@/server/whatsapp";
 
@@ -26,7 +26,10 @@ export default async function PosPage() {
     <Pos
       products={products.map(({ imageAt, ...p }) => ({ ...p, imageUrl: productImageUrl(p.id, imageAt) }))}
       categories={categories}
-      methods={methods.map((m) => ({ id: m.id, name: m.name, kind: m.kind, icon: m.icon, channels: m.channels, asksReference: m.asksReference }))}
+      methods={methods.map((m) => ({
+        id: m.id, name: m.name, kind: m.kind, icon: m.icon, channels: m.channels, asksReference: m.asksReference,
+        qrUrl: m.kind === "cash" ? null : methodQrUrl(m.id, m.qrAt), payKey: m.kind === "cash" ? null : m.payKey, payHolder: m.kind === "cash" ? null : m.payHolder,
+      }))}
       customers={customers}
       cashOpen={!!session}
       canDiscount={can(user.role, "sale.discount")}

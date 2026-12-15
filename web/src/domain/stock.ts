@@ -9,10 +9,11 @@ export function applyStockDelta(current: number, delta: number): { ok: true; aft
 
 /** Verifica que todas las líneas alcancen; devuelve las que no (corrige el error genérico del legado). */
 export function findShortages(
-  lines: { productId: number; name: string; quantity: number }[],
+  lines: { productId: number | null; name: string; quantity: number }[],
   stockById: Map<number, number>,
 ): { productId: number; name: string; requested: number; available: number }[] {
+  // La venta rápida (sin producto) no maneja inventario
   return lines
-    .filter((l) => (stockById.get(l.productId) ?? 0) < l.quantity)
+    .filter((l): l is typeof l & { productId: number } => l.productId !== null && (stockById.get(l.productId) ?? 0) < l.quantity)
     .map((l) => ({ productId: l.productId, name: l.name, requested: l.quantity, available: stockById.get(l.productId) ?? 0 }));
 }

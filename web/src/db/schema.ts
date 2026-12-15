@@ -18,6 +18,7 @@ export const users = pgTable("users", {
   name: text("name").notNull(),
   email: text("email").notNull().unique(),
   passwordHash: text("password_hash").notNull(),
+  pinHash: text("pin_hash"), // PIN de 4–6 dígitos (bcrypt) para quitar la pausa de caja; null = usa la contraseña
   role: roleEnum("role").notNull(),
   active: boolean("active").notNull().default(true),
   createdAt: createdAt(),
@@ -78,6 +79,18 @@ export const paymentMethods = pgTable("payment_methods", {
   active: boolean("active").notNull().default(true),
   channels: text("channels").array(), // p. ej. Transferencia: Nequi, Daviplata, Bancolombia…
   asksReference: boolean("asks_reference").notNull().default(false), // nº de comprobante / aprobación
+  // Datos para que el cliente transfiera: llave Bre-B o nº de cuenta, titular y QR (imagen en payment_method_qr)
+  payKey: text("pay_key"),
+  payHolder: text("pay_holder"),
+  qrAt: timestamp("qr_at", { withTimezone: true }), // fecha del QR; también versiona su URL
+});
+
+/** QR de cobro del método (WebP reducida) que el dueño sube; se muestra al cliente al cobrar. */
+export const paymentMethodQr = pgTable("payment_method_qr", {
+  methodId: integer("method_id").primaryKey().references(() => paymentMethods.id, { onDelete: "cascade" }),
+  mime: text("mime").notNull(),
+  data: bytea("data").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const customers = pgTable("customers", {
@@ -107,6 +120,10 @@ export const cashSessions = pgTable(
     fundExpected: money("fund_expected"),
     fundCounted: money("fund_counted"),
     fundDifference: money("fund_difference"),
+    // Cierre ciego: piezas contadas por denominación ({ "5000000": 3, … }, clave en centavos), justificación y quién cerró
+    countedDetail: jsonb("counted_detail").$type<Record<string, number>>(),
+    justification: text("justification"),
+    closedBy: integer("closed_by").references(() => users.id),
   },
   // un solo turno abierto por usuario
   (t) => [uniqueIndex("one_open_session_per_user").on(t.userId).where(sql`${t.closedAt} is null`)],
@@ -139,7 +156,8 @@ export const sales = pgTable(
 export const saleLines = pgTable("sale_lines", {
   id: serial("id").primaryKey(),
   saleId: integer("sale_id").notNull().references(() => sales.id),
-  productId: integer("product_id").notNull().references(() => products.id),
+  productId: integer("product_id").references(() => products.id), // null = venta rápida por monto (no mueve stock)
+  categoryId: integer("category_id").references(() => categories.id), // categoría opcional de la venta rápida
   name: text("name").notNull(),
   quantity: integer("quantity").notNull(),
   unitPrice: money("unit_price").notNull(),
@@ -178,7 +196,7 @@ export const saleReturnItems = pgTable("sale_return_items", {
   id: serial("id").primaryKey(),
   returnId: integer("return_id").notNull().references(() => saleReturns.id),
   saleLineId: integer("sale_line_id").notNull().references(() => saleLines.id),
-  productId: integer("product_id").notNull().references(() => products.id),
+  productId: integer("product_id").references(() => products.id), // null si la línea fue venta rápida
   quantity: integer("quantity").notNull(),
   amount: money("amount").notNull(),
 });

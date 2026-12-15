@@ -10,11 +10,12 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import clsx from "clsx";
-import { ChevronRight, Eye, EyeOff, Lock, Moon, Sun, Sunrise, Wallet, X } from "lucide-react";
+import { ChevronRight, Eye, EyeOff, FileText, Lock, Moon, Sun, Sunrise, Tablet, Wallet, X } from "lucide-react";
 import { formatMoney, formatTime } from "@/lib/format";
 import { shiftSummaryAction } from "@/app/(app)/pos/shift-actions";
 import type { ShiftSummary } from "@/server/shift";
 import { pauseScreen } from "./lock-screen";
+import { setTabletPref, useTabletMode, useTabletPref, type TabletPref } from "./tablet-mode";
 
 /** Avisa a la barra del turno que cambió algo (venta, devolución): se vuelve a consultar. */
 export const notifyShift = () => window.dispatchEvent(new Event("mt:shift"));
@@ -165,7 +166,9 @@ function ShiftSheetBody({ s, onClose }: { s: ShiftSummary; onClose: () => void }
           <button type="button" onClick={() => { onClose(); pauseScreen(); }} className="flex h-12 items-center justify-center gap-2 rounded-xl bg-surface-2 font-medium"><Lock className="size-4" /> Pausar caja</button>
           <Link href="/caja#cerrar" className="flex h-12 items-center justify-center gap-2 rounded-xl bg-ink font-medium text-white"><Wallet className="size-4" /> Cerrar caja</Link>
         </div>
+        <Link href={`/caja/turno/${s.id}`} onClick={onClose} className="mt-2 flex h-11 items-center justify-center gap-2 rounded-xl border border-line text-sm font-medium text-accent"><FileText className="size-4" /> Reporte X (corte parcial)</Link>
         <p className={clsx("mt-2 text-center text-xs text-ink-2")}>Al cerrar, cuentas el efectivo y la app te dice si cuadra, sobra o falta.</p>
+        <TabletModeOption />
       </div>
     </div>
   );
@@ -173,4 +176,23 @@ function ShiftSheetBody({ s, onClose }: { s: ShiftSummary; onClose: () => void }
 
 function Row({ label, value }: { label: string; value: string }) {
   return <div className="flex justify-between"><dt className="text-ink-2">{label}</dt><dd>{value}</dd></div>;
+}
+
+/** Modo tablet (botones grandes y teclado en pantalla): automático en pantallas táctiles grandes; aquí se puede forzar. */
+function TabletModeOption() {
+  const pref = useTabletPref();
+  const on = useTabletMode();
+  const opts: { id: TabletPref; label: string }[] = [{ id: "auto", label: "Automático" }, { id: "on", label: "Siempre" }, { id: "off", label: "Nunca" }];
+  return (
+    <div className="mt-4 rounded-2xl border border-line p-3">
+      <div className="flex items-center gap-2 text-sm font-medium"><Tablet className="size-4 text-ink-2" /> Modo tablet <span className="text-xs font-normal text-ink-2">· {on ? "activo" : "apagado"}</span></div>
+      <p className="mt-0.5 text-xs text-ink-2">Botones grandes y teclado numérico en pantalla. En automático se activa en pantallas táctiles grandes.</p>
+      <div role="radiogroup" aria-label="Modo tablet" className="mt-2 grid grid-cols-3 gap-1 rounded-xl bg-surface-2 p-1">
+        {opts.map((o) => (
+          <button key={o.id} type="button" role="radio" aria-checked={pref === o.id} onClick={() => setTabletPref(o.id)}
+            className={clsx("h-9 rounded-lg text-[13px] font-medium transition", pref === o.id ? "bg-surface text-ink shadow-sm" : "text-ink-2 hover:text-ink")}>{o.label}</button>
+        ))}
+      </div>
+    </div>
+  );
 }

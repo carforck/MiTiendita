@@ -7,6 +7,7 @@ import { ROLE_LABEL } from "@/domain/permissions";
 import {
   checkUserChange, GUARD_MSG, invalidatesSessions, isRole, validateEmail, validateName, validatePassword, type Check,
 } from "@/domain/users";
+import { validatePin } from "@/domain/pin";
 import { audit } from "./audit";
 import type { SessionUser } from "./auth";
 import { BizError } from "./errors";
@@ -169,4 +170,43 @@ export async function resetPassword(actor: SessionUser, id: number, password: un
     await audit(tx, actor, "password_reset", "user", id, `Restableció la contraseña de ${u.name}`, { sessionsClosed });
     return { sessionsClosed };
   });
+}
+
+/* ───────────────────────── PIN de desbloqueo de la caja ───────────────────────── */
+
+/** ¿El usuario tiene PIN? (la pantalla de pausa pide PIN o contraseña según esto). */
+export async function hasPin(userId: number): Promise<boolean> {
+  const [u] = await db.select({ pin: schema.users.pinHash }).from(schema.users).where(eq(schema.users.id, userId));
+  return !!u?.pin;
+}
+
+/** Crear o cambiar el propio PIN: pide la contraseña actual (el PIN es más corto y no debe poder ponerlo cualquiera). */
+export async function setOwnPin(user: SessionUser, currentPassword: unknown, pin: unknown, skipPassword = false): Promise<{ replaced: boolean }> {
+  const v = validatePin(pin);
+  if (!v.ok) throw new BizError("invalid", v.error, { field: "pin" });
+  const [u] = await db.select({ hash: schema.users.passwordHash, pin: schema.users.pinHash }).from(schema.users).where(eq(schema.users.id, user.id));
+  if (!u) throw new BizError("not_found", "El usuario no existe.");
+  if (!skipPassword && !(await bcrypt.compare(String(currentPassword ?? ""), u.hash))) {
+    throw new BizError("invalid", "La contraseña no es correcta.", { field: "password" });
+  }
+  const pinHash = await bcrypt.hash(v.value, BCRYPT_COST);
+  return db.transaction(async (tx) => {
+    await tx.update(schema.users).set({ pinHash }).where(eq(schema.users.id, user.id));
+    // Sin el PIN ni su hash en la auditoría
+    await audit(tx, user, u.pin ? "pin_change" : "pin_create", "user", user.id, `${user.name} ${u.pin ? "cambió" : "creó"} su PIN de desbloqueo`);
+    return { replaced: !!u.pin };
+  });
+}
+
+export async function clearOwnPin(user: SessionUser): Promise<void> {
+  await db.transaction(async (tx) => {
+    await tx.update(schema.users).set({ pinHash: null }).where(eq(schema.users.id, user.id));
+    await audit(tx, user, "pin_remove", "user", user.id, `${user.name} quitó su PIN de desbloqueo`);
+  });
+}
+
+/** Compara el PIN con el guardado. false si no tiene PIN o la cuenta está inactiva. */
+export async function checkOwnPin(user: SessionUser, pin: string): Promise<boolean> {
+  const [u] = await db.select({ pin: schema.users.pinHash, active: schema.users.active }).from(schema.users).where(eq(schema.users.id, user.id));
+  return !!u?.active && !!u.pin && /^\d{4,6}$/.test(pin) && (await bcrypt.compare(pin, u.pin));
 }

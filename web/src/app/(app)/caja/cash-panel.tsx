@@ -1,15 +1,16 @@
 "use client";
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import clsx from "clsx";
 import { MoneyInput } from "@/components/money-input";
-import { ArrowDownLeft, ArrowUpRight, Lock, PiggyBank, ReceiptText, Unlock, Wallet } from "lucide-react";
-import { cashMoveAction, closeCashAction, openCashAction } from "@/app/actions";
+import { ArrowDownLeft, ArrowUpRight, EyeOff, FileText, Lock, PiggyBank, ReceiptText, Unlock, Wallet } from "lucide-react";
+import { cashMoveAction, openCashAction } from "@/app/actions";
 import { Badge, Button, Card, Input, Label } from "@/components/ui";
-import { Sheet } from "@/components/sheet";
 import { toast } from "@/components/toast";
 import { toCents } from "@/domain/money";
 import { formatMoney, formatTime } from "@/lib/format";
-import { CASH_SIGN, type CashMoveType, type Pocket, type sessionBreakdown } from "@/domain/cash";
+import { CASH_SIGN, JUSTIFY_THRESHOLD, type CashMoveType, type Pocket, type sessionBreakdown } from "@/domain/cash";
+import { CloseFlow } from "./close-flow";
 import { ExpenseButton, type SupplierOption } from "../gastos/expense-sheet";
 import { ExpenseList, type ExpenseItem } from "../gastos/expense-list";
 
@@ -18,18 +19,19 @@ const LABEL: Record<CashMoveType, string> = { opening: "Fondo inicial", sale: "V
 type Breakdown = ReturnType<typeof sessionBreakdown>;
 type Move = { id: number; type: CashMoveType; amount: number; pocket: Pocket; expenseKind: "expense" | "supplier_payment" | null; note: string | null; saleId: number | null; at: string };
 
-export function CashPanel({ session, moves, breakdown, expenses, suppliers, canExpense }: {
+export function CashPanel({ session, moves, breakdown, expenses, suppliers, canExpense, blind }: {
   session: { id: number; openedAt: string; hasFund: boolean } | null;
   moves: Move[];
   breakdown: Breakdown;
   expenses: ExpenseItem[];
   suppliers: SupplierOption[];
   canExpense: boolean;
+  /** Cierre ciego: quien no audita caja no ve el efectivo esperado mientras el turno está abierto. */
+  blind: boolean;
 }) {
   const [pending, start] = useTransition();
-  const [doing, setDoing] = useState<"open" | "move" | "close" | null>(null);
-  // Arqueo: paso 1 revisar lo contado contra lo esperado, paso 2 cerrar
-  const [review, setReview] = useState<{ counted: string; fundCounted: string; notes: string } | null>(null);
+  const [doing, setDoing] = useState<"open" | "move" | null>(null);
+  const [closing, setClosing] = useState<{ id: number; hasFund: boolean } | null>(null);
   const [moveKey, setMoveKey] = useState(0); // nuevo formulario (vacío) tras registrar
   const money = (v: string) => formatMoney(toCents(v || "0") ?? 0);
 
@@ -56,27 +58,13 @@ export function CashPanel({ session, moves, breakdown, expenses, suppliers, canE
       setDoing(null);
     });
   };
-  const closeCash = () => {
-    if (!review) return;
-    const { counted, fundCounted, notes } = review;
-    setDoing("close");
-    start(async () => {
-      const r = await toast.promise(closeCashAction(counted, notes, session?.hasFund ? fundCounted : null), {
-        loading: "Cerrando caja…", loadingDetail: "Paso 2 de 2 · Guardando el arqueo",
-        success: (x) => {
-          const drawer = x.status === "cuadra" ? "Cuadró exacto" : x.status === "sobrante" ? `Sobraron ${formatMoney(Math.abs(x.difference))}` : `Faltaron ${formatMoney(Math.abs(x.difference))}`;
-          const fund = x.fund ? ` · Fondo aparte: ${x.fund.status === "cuadra" ? "cuadró" : `${x.fund.status === "sobrante" ? "sobraron" : "faltaron"} ${formatMoney(Math.abs(x.fund.difference))}`}` : "";
-          const ok = x.status === "cuadra" && (!x.fund || x.fund.status === "cuadra");
-          return { tone: ok ? "success" : "warn", message: `Caja cerrada · ${drawer}`, detail: `Esperado ${formatMoney(x.expected)} · Contado ${formatMoney(x.counted)}${fund}`, duration: 15000 };
-        },
-      });
-      if (r.ok) setReview(null);
-      setDoing(null);
-    });
-  };
+  // El cierre ciego vive fuera del turno: al cerrar, la página se recarga sin turno y la hoja sigue mostrando el resultado
+  const flow = closing && <CloseFlow sessionId={closing.id} hasFund={closing.hasFund} onClose={() => setClosing(null)} />;
 
   if (!session) {
     return (
+      <>
+      {flow}
       <Card className="mx-auto max-w-md p-6">
         <form onSubmit={(e) => { e.preventDefault(); openCash(new FormData(e.currentTarget)); }} className="space-y-4">
           <div className="flex items-center gap-3"><div className="grid size-10 place-items-center rounded-xl bg-accent-soft text-accent"><Unlock className="size-5" /></div><div><div className="font-semibold">Abrir turno</div><div className="text-sm text-ink-2">Cuenta el efectivo con el que empiezas.</div></div></div>
@@ -89,12 +77,15 @@ export function CashPanel({ session, moves, breakdown, expenses, suppliers, canE
           <Button size="lg" className="w-full" disabled={pending} pending={doing === "open"} pendingText="Abriendo caja…">Abrir caja</Button>
         </form>
       </Card>
+      </>
     );
   }
 
   const d = breakdown.drawer;
   const f = breakdown.fund;
   return (
+    <>
+    {flow}
     <div className="space-y-6">
       <div className={clsx("grid gap-4", session.hasFund && "lg:grid-cols-2")}>
         <Card className="p-5">
@@ -110,7 +101,9 @@ export function CashPanel({ session, moves, breakdown, expenses, suppliers, canE
           </dl>
           <div className="mt-3 flex items-baseline justify-between border-t border-line pt-3">
             <span className="text-sm font-medium">Efectivo esperado en cajón</span>
-            <span className="tabular text-[24px] font-semibold tracking-tight" data-testid="expected-drawer">{formatMoney(d.expected)}</span>
+            {blind
+              ? <span className="inline-flex items-center gap-1.5 text-sm text-ink-2" data-testid="expected-drawer"><EyeOff className="size-4" /> Se ve al cerrar</span>
+              : <span className="tabular text-[24px] font-semibold tracking-tight" data-testid="expected-drawer">{formatMoney(d.expected)}</span>}
           </div>
         </Card>
         {session.hasFund && (
@@ -122,7 +115,9 @@ export function CashPanel({ session, moves, breakdown, expenses, suppliers, canE
             </dl>
             <div className="mt-3 flex items-baseline justify-between border-t border-line pt-3">
               <span className="text-sm font-medium">Esperado en el fondo</span>
-              <span className="tabular text-[24px] font-semibold tracking-tight" data-testid="expected-fund">{formatMoney(f.expected)}</span>
+              {blind
+                ? <span className="inline-flex items-center gap-1.5 text-sm text-ink-2" data-testid="expected-fund"><EyeOff className="size-4" /> Se ve al cerrar</span>
+                : <span className="tabular text-[24px] font-semibold tracking-tight" data-testid="expected-fund">{formatMoney(f.expected)}</span>}
             </div>
             <p className="mt-2 text-xs text-ink-2">Se guarda separado del cajón y se cuenta aparte al cerrar.</p>
           </Card>
@@ -146,20 +141,17 @@ export function CashPanel({ session, moves, breakdown, expenses, suppliers, canE
             <Button variant="secondary" className="w-full" disabled={pending} pending={doing === "move"} pendingText="Registrando…">Registrar</Button>
           </form>
         </Card>
-        <Card id="cerrar" className="scroll-mt-20 p-5">
-          <div className="mb-3 flex items-center gap-2 font-semibold"><Lock className="size-4" /> Cerrar turno (arqueo)</div>
-          <form onSubmit={(e) => {
-            e.preventDefault();
-            const fd = new FormData(e.currentTarget);
-            setReview({ counted: String(fd.get("counted")), fundCounted: String(fd.get("fundCounted") ?? ""), notes: String(fd.get("notes") ?? "") });
-          }} className="space-y-3">
-            <div><Label htmlFor="counted">Efectivo contado en el cajón</Label><MoneyInput id="counted" name="counted" placeholder="0" required /></div>
-            {session.hasFund && <div><Label htmlFor="fundCounted">Efectivo contado en el fondo aparte</Label><MoneyInput id="fundCounted" name="fundCounted" placeholder="0" required /></div>}
-            <Input name="notes" placeholder="Observaciones (opcional)" aria-label="Observaciones" />
-            <Button variant="danger" className="w-full" disabled={pending}>Revisar y cerrar caja</Button>
-          </form>
+        <Card id="cerrar" className="flex scroll-mt-20 flex-col p-5">
+          <div className="mb-3 flex items-center gap-2 font-semibold"><Lock className="size-4" /> Cerrar turno (arqueo ciego)</div>
+          <ol className="mb-4 space-y-1.5 text-sm text-ink-2">
+            <li><b className="font-medium text-ink">1.</b> Cuenta los billetes y monedas del cajón{session.hasFund ? " y el fondo aparte" : ""}. El total se suma solo.</li>
+            <li><b className="font-medium text-ink">2.</b> Al confirmar ves si cuadra, sobra o falta. Si la diferencia pasa de {formatMoney(JUSTIFY_THRESHOLD)}, explicas qué pasó.</li>
+          </ol>
+          <div className="mt-auto grid gap-2 sm:grid-cols-2">
+            <Link href={`/caja/turno/${session.id}`} className="flex h-10 items-center justify-center gap-2 rounded-xl bg-surface-2 text-sm font-medium"><FileText className="size-4" /> Reporte X (parcial)</Link>
+            <Button variant="danger" onClick={() => setClosing({ id: session.id, hasFund: session.hasFund })} disabled={pending}><Lock className="size-4" /> Contar y cerrar caja</Button>
+          </div>
         </Card>
-        {review && <CloseReview session={session} breakdown={breakdown} review={review} pending={doing === "close"} onConfirm={closeCash} onClose={() => !pending && setReview(null)} />}
       </div>
 
       {canExpense && (
@@ -186,6 +178,7 @@ export function CashPanel({ session, moves, breakdown, expenses, suppliers, canE
         </ul>
       </Card>
     </div>
+    </>
   );
 }
 
@@ -195,42 +188,5 @@ function Row({ label, value, sign }: { label: string; value: number; sign?: "+" 
       <dt className="text-ink-2">{label}</dt>
       <dd className={clsx(sign === "−" && value > 0 && "text-danger", sign === "+" && value > 0 && "text-ok")}>{sign && value > 0 ? sign : ""}{formatMoney(value)}</dd>
     </div>
-  );
-}
-
-/** Paso 1 de 2 del cierre: muestra si cuadra, sobra o falta antes de cerrar de verdad. */
-function CloseReview({ session, breakdown, review, pending, onConfirm, onClose }: {
-  session: { hasFund: boolean }; breakdown: Breakdown; review: { counted: string; fundCounted: string; notes: string };
-  pending: boolean; onConfirm: () => void; onClose: () => void;
-}) {
-  const rows = [
-    { label: "Cajón", expected: breakdown.drawer.expected, counted: toCents(review.counted || "0") ?? 0 },
-    ...(session.hasFund ? [{ label: "Fondo aparte", expected: breakdown.fund.expected, counted: toCents(review.fundCounted || "0") ?? 0 }] : []),
-  ];
-  return (
-    <Sheet title="Cerrar caja" subtitle={pending ? "Paso 2 de 2 · Cerrando…" : "Paso 1 de 2 · Revisa el arqueo"} onClose={onClose}>
-      <div className="space-y-3">
-        {rows.map((r) => {
-          const diff = r.counted - r.expected;
-          return (
-            <div key={r.label} className="rounded-xl border border-line p-3 text-sm">
-              <div className="mb-1.5 font-medium">{r.label}</div>
-              <dl className="tabular space-y-1">
-                <div className="flex justify-between"><dt className="text-ink-2">Esperado</dt><dd>{formatMoney(r.expected)}</dd></div>
-                <div className="flex justify-between"><dt className="text-ink-2">Contado</dt><dd>{formatMoney(r.counted)}</dd></div>
-              </dl>
-              <p className={clsx("mt-2 rounded-lg px-2.5 py-1.5 font-medium", diff === 0 ? "bg-ok/10 text-ok" : "bg-warn/12 text-warn")}>
-                {diff === 0 ? "Cuadra exacto" : diff > 0 ? `Sobran ${formatMoney(diff)}` : `Faltan ${formatMoney(-diff)}`}
-              </p>
-            </div>
-          );
-        })}
-        {rows.some((r) => r.counted !== r.expected) && <p className="text-xs text-ink-2">Si no cuadra, vuelve a contar antes de cerrar. Al cerrar, la diferencia queda registrada en el turno.</p>}
-      </div>
-      <div className="mt-5 flex justify-end gap-2">
-        <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>Volver a contar</Button>
-        <Button type="button" variant="danger" onClick={onConfirm} pending={pending} pendingText="Cerrando caja…"><Lock className="size-4" />Cerrar caja</Button>
-      </div>
-    </Sheet>
   );
 }

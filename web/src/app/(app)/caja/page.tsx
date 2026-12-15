@@ -48,6 +48,7 @@ export default async function CajaPage() {
         expenses={expenses}
         suppliers={suppliers}
         canExpense={canExpense}
+        blind={!audit}
       />
       <h2 className="mb-3 mt-10 text-lg font-semibold">{audit ? "Turnos de todos los cajeros" : "Mis turnos"}</h2>
       <SessionsTable

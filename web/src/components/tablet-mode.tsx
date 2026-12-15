@@ -3,25 +3,44 @@ import { useSyncExternalStore } from "react";
 
 /**
  * Modo tablet: botones grandes y teclado numérico en pantalla.
- * Por defecto se activa en pantallas táctiles de 768 px o más; el usuario puede forzarlo con el botón (se recuerda).
+ * Automático: se activa solo en pantallas táctiles (pointer: coarse) de 768 px de ancho o más.
+ * En celular (táctil pero angosto) queda apagado y se usa el teclado numérico nativo.
+ * Desde el resumen del turno se puede forzar ("Siempre" / "Nunca"); la preferencia queda en este equipo.
  */
-const KEY = "mt-tablet-mode";
+export type TabletPref = "auto" | "on" | "off";
+const KEY = "mt-tablet-pref";
+const QUERY = "(pointer: coarse) and (min-width: 768px)";
 const listeners = new Set<() => void>();
-const auto = () => window.matchMedia("(pointer: coarse) and (min-width: 768px)").matches;
-function read(): boolean {
+
+export function tabletAuto(): boolean {
+  return window.matchMedia(QUERY).matches;
+}
+function readPref(): TabletPref {
   const v = localStorage.getItem(KEY);
-  return v === null ? auto() : v === "1";
+  return v === "on" || v === "off" ? v : "auto";
+}
+function read(): boolean {
+  const p = readPref();
+  return p === "auto" ? tabletAuto() : p === "on";
 }
 function subscribe(cb: () => void) {
   listeners.add(cb);
-  const mq = window.matchMedia("(pointer: coarse)");
+  // Rotar la tablet o cambiar el tamaño de la ventana vuelve a evaluar el modo automático
+  const mq = window.matchMedia(QUERY);
   mq.addEventListener("change", cb);
-  return () => { listeners.delete(cb); mq.removeEventListener("change", cb); };
+  const onStorage = (e: StorageEvent) => { if (e.key === KEY) cb(); };
+  window.addEventListener("storage", onStorage);
+  return () => { listeners.delete(cb); mq.removeEventListener("change", cb); window.removeEventListener("storage", onStorage); };
 }
-export function setTabletMode(on: boolean) {
-  localStorage.setItem(KEY, on ? "1" : "0");
+export function setTabletPref(p: TabletPref) {
+  if (p === "auto") localStorage.removeItem(KEY);
+  else localStorage.setItem(KEY, p);
+  localStorage.removeItem("mt-tablet-mode"); // interruptor viejo: ya no se usa
   listeners.forEach((l) => l());
 }
 export function useTabletMode(): boolean {
   return useSyncExternalStore(subscribe, read, () => false);
+}
+export function useTabletPref(): TabletPref {
+  return useSyncExternalStore(subscribe, readPref, () => "auto");
 }
