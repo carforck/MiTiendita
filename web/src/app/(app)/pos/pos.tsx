@@ -417,10 +417,10 @@ export function Pos(props: {
             return c ? { name: c.name, enabled: !!c.creditEnabled, limit: c.creditLimit ?? 0, balance: c.creditBalance ?? 0 } : null;
           })()}
           onClose={() => setPaying(false)}
-          onPay={async (payments, orderDiscount, credit) => {
+          onPay={async (payments, orderDiscount, credit, adminPin) => {
             const items = lines.filter((l) => !l.quick).map((l) => ({ productId: l.productId, quantity: l.quantity }));
             const quickItems = lines.flatMap((l) => (l.quick ? [{ description: l.quick.name, amount: l.quick.price, quantity: l.quantity, categoryId: l.quick.categoryId }] : []));
-            const r = await toast.promise(checkoutAction({ checkoutId, items, quickItems, payments, orderDiscount, customerId, credit }), {
+            const r = await toast.promise(checkoutAction({ checkoutId, items, quickItems, payments, orderDiscount, customerId, credit }, adminPin), {
               loading: "Cobrando…", loadingDetail: `Registrando la venta de ${formatMoney(total - orderDiscount)}`,
               success: () => null, // lo muestra la pantalla de «Venta lista»
               // El error se muestra dentro del cobro, junto al botón

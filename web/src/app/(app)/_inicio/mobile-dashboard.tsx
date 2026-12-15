@@ -46,6 +46,15 @@ export function MobileDashboard({ d, range, series, vs, avg, prevAvg, lowCount }
         <Mini icon={Receipt} color="blue" label="Ventas" value={d.cur.count.toLocaleString("es-CO")} cur={d.cur.count} prev={d.prev.count} hint={range === "hoy" ? "transacciones" : `${(d.cur.count / d.days).toLocaleString("es-CO", { maximumFractionDigits: 1 })} por día`} />
         <Mini icon={ShoppingBasket} color="orange" label="Ticket promedio" value={formatMoney(avg)} cur={avg} prev={prevAvg} hint="por venta" />
       </div>
+      <Link href="/clientes?f=por-cobrar" className="flex items-center gap-3 rounded-2xl bg-surface p-4 shadow-sm ring-1 ring-line" data-testid="credit-card">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#ff2d55] text-white"><HandCoins className="size-5" /></span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[13px] font-medium text-ink-2">Fiado por cobrar</span>
+          <span className="tabular block text-xl font-semibold tracking-tight">{formatMoney(d.credit.total)}</span>
+          <span className="block truncate text-xs text-ink-2">{d.credit.count} {d.credit.count === 1 ? "cliente" : "clientes"} · fiado {formatMoney(d.credit.sold)} · abonos {formatMoney(d.credit.paid)}</span>
+        </span>
+        <ChevronRight className="size-4 shrink-0 text-ink-3" />
+      </Link>
 
       <section aria-labelledby="atender">
         <h2 id="atender" className="mb-2 px-1 text-[13px] font-semibold uppercase tracking-wide text-ink-2">Para atender</h2>

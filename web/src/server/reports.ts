@@ -149,6 +149,13 @@ export async function dashboardRange(userId: number | null, range: Range) {
     receivablesSummary(), // fiado: lo que deben los clientes hoy (no depende del período)
   ]);
 
+  // Fiado del período: lo que se vendió fiado (ventas vigentes) y lo que abonaron los clientes
+  const [cp] = await rows<{ sold: number; paid: number; over: number }>(sql`
+    select (select coalesce(sum(credit_amount),0) from sales where status='completed' and created_at >= ${curLo} and created_at < ${curHi}) as sold,
+           (select coalesce(sum(amount),0) from customer_credit_moves where type='payment' and created_at >= ${curLo} and created_at < ${curHi}) as paid,
+           (select count(*) from customers where credit_balance > credit_limit and credit_balance > 0) as over`);
+  const credit = { ...receivables, sold: n(cp?.sold), paid: n(cp?.paid), overLimit: n(cp?.over) };
+
   const sBy = new Map(salesBy.map((r) => [r.k, r]));
   const rBy = new Map(retBy.map((r) => [r.k, n(r.total)]));
   const keys = range === "hoy"
@@ -159,7 +166,7 @@ export async function dashboardRange(userId: number | null, range: Range) {
   const byHour = Array.from({ length: 17 }, (_, i) => i + 6).map((h) => ({ key: String(h), label: hourLabel(h), total: (hBy.get(h) ?? 0) / days, count: hBy.get(h) ?? 0 }));
 
   return {
-    range, from, to, days, cur, prev, series, byHour, receivables,
+    range, from, to, days, cur, prev, series, byHour, receivables, credit,
     expenses: {
       cur: curExp, prev: prevExp,
       byCategory: expByCat.map((r) => ({ category: r.category, total: n(r.total) })),

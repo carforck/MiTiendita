@@ -51,11 +51,12 @@ export function PayDialog({ total, methods: payMethods, canDiscount, canCredit =
   /** Permiso `credit.sell`: muestra la opción «Fiado». */
   canCredit?: boolean;
   customer?: CreditCustomer;
-  onPay: (payments: PaymentOut[], orderDiscount: number, credit: number) => Promise<string | null>;
+  onPay: (payments: PaymentOut[], orderDiscount: number, credit: number, adminPin?: string) => Promise<string | null>;
 }) {
   const methods: Tile[] = canCredit ? [...payMethods, CREDIT_TILE] : payMethods;
   const cashId = methods.find((m) => m.kind === "cash")?.id ?? methods[0]?.id;
   const [tender, setTender] = useState<Tender>({});
+  const [adminPin, setAdminPin] = useState("");
   const [discount, setDiscount] = useState("");
   const [showDiscount, setShowDiscount] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -82,7 +83,10 @@ export function PayDialog({ total, methods: payMethods, canDiscount, canCredit =
   const available = terms ? availableCredit(terms) : 0;
   const creditCheck = credit > 0 ? checkCredit(terms, credit) : null;
   const creditError = creditCheck && !creditCheck.ok ? creditErrorMessage(creditCheck.error, customer?.name) : null;
-  const ready = summary.ready && !creditError;
+  // Pasar el cupo solo con el PIN de un administrador
+  const overLimit = !!creditCheck && !creditCheck.ok && creditCheck.error.code === "credit_limit";
+  const pinOk = /^\d{4,6}$/.test(adminPin);
+  const ready = summary.ready && (!creditError || (overLimit && pinOk));
   const received = paid - credit;
 
   const setAmount = (id: number, cents: number | null) => {
@@ -100,11 +104,12 @@ export function PayDialog({ total, methods: payMethods, canDiscount, canCredit =
   const choose = (m: Tile) => {
     if (m.kind === "credit") {
       // Fiado: exige cliente con fiado activo; toma lo que falta hasta donde alcance el cupo
-      const why = !customer ? "Para fiar, elige primero el cliente en el carrito." : !customer.enabled ? creditErrorMessage({ code: "credit_disabled" }, customer.name) : available <= 0 ? creditErrorMessage({ code: "credit_limit", available, balance: customer.balance, limit: customer.limit }, customer.name) : null;
+      const why = !customer ? "Para fiar, elige primero el cliente en el carrito." : !customer.enabled ? creditErrorMessage({ code: "credit_disabled" }, customer.name) : null;
       if (why) { setError(why); toast.warn(!customer ? "Elige el cliente" : "No se puede fiar", { id: CREDIT_TOAST, detail: why }); return; }
       setActive(m.id);
       setError(null);
-      if (!tender[m.id]) setTender((t) => { const room = Math.min(roomFor(t, m.id, due), available); return room > 0 ? { ...t, [m.id]: room } : t; });
+      if (available <= 0) toast.info("Cupo copado", { id: CREDIT_TOAST, detail: `${customer!.name} ya copó su cupo: para fiarle más se necesita el PIN del administrador.` });
+      if (!tender[m.id]) setTender((t) => { const room = available > 0 ? Math.min(roomFor(t, m.id, due), available) : roomFor(t, m.id, due); return room > 0 ? { ...t, [m.id]: room } : t; });
       if (!tablet) inputRef.current?.focus();
       return;
     }
@@ -117,12 +122,15 @@ export function PayDialog({ total, methods: payMethods, canDiscount, canCredit =
   const bill = (c: number) => { setError(null); setTender((t) => addBill(t, active, c, { cash: am.kind === "cash", due })); };
   const exact = () => {
     setError(null);
-    if (am.kind === "credit") { setTender((t) => { const room = Math.min(roomFor(t, CREDIT_ID, due), available); return room > (t[CREDIT_ID] ?? 0) ? { ...t, [CREDIT_ID]: room } : t; }); return; }
+    if (am.kind === "credit") { setTender((t) => { const room = available > 0 ? Math.min(roomFor(t, CREDIT_ID, due), available) : roomFor(t, CREDIT_ID, due); return room > (t[CREDIT_ID] ?? 0) ? { ...t, [CREDIT_ID]: room } : t; }); return; }
     setTender((t) => fillExact(t, active, due));
   };
 
   function warnMissing() {
-    if (creditError && summary.ready) { setError(creditError); toast.warn("Revisa el fiado", { id: CREDIT_TOAST, detail: creditError }); return; }
+    if (creditError && summary.ready) {
+      const msg = overLimit ? `${creditError} Para fiarle igual, el administrador escribe su PIN.` : creditError;
+      setError(msg); toast.warn(overLimit ? "Falta autorización" : "Revisa el fiado", { id: CREDIT_TOAST, detail: msg }); return;
+    }
     const msg = overNonCash
       ? "Datáfono y transferencia no pueden pasar del total: el vuelto solo sale del efectivo."
       : `Falta ${formatMoney(missing)} para completar el pago.`;
@@ -140,7 +148,8 @@ export function PayDialog({ total, methods: payMethods, canDiscount, canCredit =
         const d = detail(m);
         return { methodId: m.id, amount: v, channel: d.channel, reference: d.reference.trim() || null };
       });
-      const err = await onPay(payments, disc, credit);
+      const err = await onPay(payments, disc, credit, overLimit ? adminPin : undefined);
+      if (err) setAdminPin("");
       if (err) setError(err);
     });
   }
@@ -317,7 +326,16 @@ export function PayDialog({ total, methods: payMethods, canDiscount, canCredit =
               </div>
             </div>
           </div>
-          {(error || overNonCash || creditError) && <p role="alert" className="mt-2 text-center text-sm text-danger">{error ?? creditError ?? "Datáfono, transferencia y fiado no pueden pasar del total: el vuelto solo sale del efectivo."}</p>}
+          {overLimit && summary.ready && (
+            <div className="mt-2 flex items-center gap-2 rounded-2xl bg-[#ff9500]/10 px-3 py-2 ring-1 ring-[#ff9500]/25">
+              <label htmlFor="admin-pin" className="min-w-0 flex-1 text-[13px] font-medium text-ink">Pasa el cupo. Autoriza el administrador con su PIN</label>
+              <input id="admin-pin" type="password" inputMode="numeric" autoComplete="off" maxLength={6} placeholder="PIN"
+                value={adminPin} onChange={(e) => { setError(null); setAdminPin(e.target.value.replace(/\D/g, "").slice(0, 6)); }}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); submit(); } }}
+                className="tabular w-24 rounded-xl border border-line bg-surface px-3 py-2 text-center text-lg tracking-[0.3em] outline-none focus:ring-2 focus:ring-accent" data-testid="admin-pin" />
+            </div>
+          )}
+          {(error || overNonCash || (creditError && !(overLimit && pinOk))) && <p role="alert" className="mt-2 text-center text-sm text-danger">{error ?? creditError ?? "Datáfono, transferencia y fiado no pueden pasar del total: el vuelto solo sale del efectivo."}</p>}
           <Button size="lg" className={clsx("mt-3 w-full", tablet ? "h-16 rounded-2xl text-lg" : "h-14 rounded-2xl text-base")} disabled={!ready} pending={pending} pendingText="Cobrando…" onClick={submit}>
             <Check className="size-5" /> Confirmar cobro <kbd className="hidden rounded bg-white/20 px-1.5 text-xs font-normal md:inline">F9</kbd>
           </Button>

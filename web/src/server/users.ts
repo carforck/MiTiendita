@@ -3,7 +3,7 @@ import bcrypt from "bcryptjs";
 import { and, asc, desc, eq, gt, inArray, ne, sql } from "drizzle-orm";
 import { db, schema, type Tx } from "@/db";
 import type { Role } from "@/domain/permissions";
-import { ROLE_LABEL } from "@/domain/permissions";
+import { ROLE_LABEL, can as canRole } from "@/domain/permissions";
 import {
   checkUserChange, GUARD_MSG, invalidatesSessions, isRole, validateEmail, validateName, validatePassword, type Check,
 } from "@/domain/users";
@@ -209,4 +209,21 @@ export async function clearOwnPin(user: SessionUser): Promise<void> {
 export async function checkOwnPin(user: SessionUser, pin: string): Promise<boolean> {
   const [u] = await db.select({ pin: schema.users.pinHash, active: schema.users.active }).from(schema.users).where(eq(schema.users.id, user.id));
   return !!u?.active && !!u.pin && /^\d{4,6}$/.test(pin) && (await bcrypt.compare(pin, u.pin));
+}
+
+/**
+ * Autorización en caja: busca un administrador activo (permiso `credit.manage`) cuyo PIN coincida.
+ * Devuelve quién autorizó o `null`. Los intentos los limita quien llama.
+ */
+export async function findAuthorizerByPin(pin: string): Promise<{ id: number; name: string } | null> {
+  if (!/^\d{4,6}$/.test(pin)) return null;
+  const rows = await db
+    .select({ id: schema.users.id, name: schema.users.name, role: schema.users.role, pin: schema.users.pinHash })
+    .from(schema.users)
+    .where(and(eq(schema.users.active, true), sql`${schema.users.pinHash} is not null`));
+  for (const r of rows) {
+    if (!canRole(r.role as Role, "credit.manage") || !r.pin) continue;
+    if (await bcrypt.compare(pin, r.pin)) return { id: r.id, name: r.name };
+  }
+  return null;
 }

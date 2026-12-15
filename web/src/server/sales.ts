@@ -49,7 +49,13 @@ async function replay(tx: Tx | typeof db, checkoutId: string, user: SessionUser)
   return { saleId: s.id, total: s.total, change: s.change, replayed: true };
 }
 
-export async function checkout(user: SessionUser, input: CheckoutInput): Promise<CheckoutResult> {
+/** Datos que solo pone el servidor (nunca vienen del cliente). */
+export interface CheckoutOptions {
+  /** Administrador que autorizó con su PIN fiar por encima del cupo. */
+  creditOverrideBy?: { id: number; name: string };
+}
+
+export async function checkout(user: SessionUser, input: CheckoutInput, opts: CheckoutOptions = {}): Promise<CheckoutResult> {
   if (!/^[0-9a-f-]{36}$/i.test(input.checkoutId)) throw new BizError("invalid", "Identificador de cobro inválido.");
   const hasDiscount = (input.orderDiscount ?? 0) > 0 || input.items.some((i) => (i.discount ?? 0) > 0);
   if (hasDiscount && !can(user.role, "sale.discount")) throw new BizError("forbidden", "No tienes permiso para aplicar descuentos.");
@@ -125,6 +131,7 @@ export async function checkout(user: SessionUser, input: CheckoutInput): Promise
       }
 
       let customerName = "Consumidor final";
+      let creditOverride: { by: { id: number; name: string }; limit: number; balanceBefore: number } | null = null;
       if (input.customerId) {
         // Con fiado, la fila del cliente queda bloqueada hasta el final: el cupo no se pasa por dos cobros simultáneos
         const q = tx.select().from(schema.customers).where(eq(schema.customers.id, input.customerId));
@@ -134,7 +141,14 @@ export async function checkout(user: SessionUser, input: CheckoutInput): Promise
         if (credit > 0) {
           if (!c.active) throw new BizError("credit_disabled", `${c.name} está inactivo: no se le puede fiar.`);
           const chk = checkCredit({ enabled: c.creditEnabled, limit: c.creditLimit, balance: c.creditBalance }, credit);
-          if (!chk.ok) throw new BizError(chk.error.code, creditErrorMessage(chk.error, c.name), chk.error.code === "credit_limit" ? { ...chk.error } : undefined);
+          if (!chk.ok) {
+            // Solo el cupo se puede pasar, y solo con la autorización (PIN) de un administrador
+            if (chk.error.code === "credit_limit" && opts.creditOverrideBy) {
+              creditOverride = { by: opts.creditOverrideBy, limit: c.creditLimit, balanceBefore: c.creditBalance };
+            } else {
+              throw new BizError(chk.error.code, creditErrorMessage(chk.error, c.name), chk.error.code === "credit_limit" ? { ...chk.error, canOverride: true } : undefined);
+            }
+          }
         }
       }
 
@@ -188,10 +202,11 @@ export async function checkout(user: SessionUser, input: CheckoutInput): Promise
       }
       const quickLines = cart.lines.filter((l) => l.productId === null);
       const quickNote = quickLines.length ? ` · venta rápida: ${quickLines.map((l) => `${l.quantity > 1 ? `${l.quantity} × ` : ""}${l.name} ${formatMoney(l.net)}`).join(", ")}` : "";
-      const creditNote = credit > 0 ? ` · fiado ${formatMoney(credit)} a ${customerName} (queda debiendo ${formatMoney(creditAfter!)})` : "";
+      const creditNote = credit > 0 ? ` · fiado ${formatMoney(credit)} a ${customerName} (queda debiendo ${formatMoney(creditAfter!)})${creditOverride ? `; sobre el cupo de ${formatMoney(creditOverride.limit)}, autorizó ${creditOverride.by.name}` : ""}` : "";
       await audit(tx, user, "create", "sale", sale.id, `Venta #${sale.id} por ${formatMoney(cart.total)}${creditNote}${quickNote}`, {
         total: cart.total, discount: cart.discount, payments: settled.payments, change: settled.change,
         ...(credit > 0 ? { credit, customerId: input.customerId, creditBalanceAfter: creditAfter } : {}),
+        ...(creditOverride ? { creditOverride } : {}),
         ...(quickLines.length ? { quick: quickLines.map((l) => ({ name: l.name, quantity: l.quantity, unitPrice: l.unitPrice, net: l.net, categoryId: l.categoryId })) } : {}),
       });
       return { saleId: sale.id, total: cart.total, change: settled.change, replayed: false };

@@ -7,6 +7,7 @@ import { BizError, run } from "@/server/errors";
 import { clientIp, helpLimiter, LOCKED_MESSAGE, loginLimiter } from "@/server/rate-limit";
 import { checkout, createReturn, voidSale, adjustStock, type CheckoutInput, type ReturnInput } from "@/server/sales";
 import { cashInOut, closeCash, openCash } from "@/server/cash";
+import { findAuthorizerByPin } from "@/server/users";
 import { toCents } from "@/domain/money";
 
 export async function loginAction(_: unknown, fd: FormData) {
@@ -50,10 +51,22 @@ export async function logoutAction() {
   redirect("/login");
 }
 
-export async function checkoutAction(input: CheckoutInput) {
+export async function checkoutAction(input: CheckoutInput, adminPin?: string) {
   return run(async () => {
     const u = await requireAction("sale.create");
-    const r = await checkout(u, input);
+    let creditOverrideBy: { id: number; name: string } | undefined;
+    if (adminPin) {
+      // PIN de un administrador para fiar sobre el cupo: contador propio de intentos por cajero y por IP
+      const ip = clientIp(await headers());
+      const key = `override:${u.email}`, ipKey = `override:${ip}`;
+      const c = loginLimiter.attempt(key, ipKey);
+      if (!c.allowed) throw new BizError("locked", "Demasiados intentos con el PIN del administrador. Espera unos minutos.");
+      const by = await findAuthorizerByPin(String(adminPin));
+      if (!by) throw new BizError("credit_override_bad", "PIN de administrador incorrecto.");
+      loginLimiter.success(key, ipKey);
+      creditOverrideBy = by;
+    }
+    const r = await checkout(u, input, { creditOverrideBy });
     revalidatePath("/", "layout");
     return r;
   });
