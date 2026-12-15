@@ -138,3 +138,9 @@ export async function setDevRole(role: string) {
   if (!ROLES.includes(role as Role)) throw new BizError("invalid", "Rol no válido.");
   (await cookies()).set(DEV_ROLE_COOKIE, role, { httpOnly: true, sameSite: "lax", path: "/" });
 }
+
+/** Hash de la sesión de esta petición (para cerrar las demás sesiones del usuario y no esta). */
+export async function currentSessionId(): Promise<string | null> {
+  const t = (await cookies()).get(COOKIE)?.value;
+  return t ? hash(t) : null;
+}

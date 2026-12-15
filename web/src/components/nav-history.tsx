@@ -18,7 +18,7 @@ import { ChevronLeft, ChevronRight, Hand, X } from "lucide-react";
 /* ───────────── Nombres de las pantallas ───────────── */
 
 const LABELS: Record<string, string> = {
-  "/": "Resumen", "/pos": "Vender", "/caja": "Caja", "/ventas": "Ventas", "/clientes": "Clientes", "/gastos": "Gastos",
+  "/": "Resumen", "/pos": "Vender", "/caja": "Caja", "/ventas": "Ventas", "/clientes": "Clientes", "/gastos": "Gastos", "/perfil": "Mi perfil",
   "/productos": "Productos", "/productos/nuevo": "Nuevo producto", "/productos/categorias": "Categorías",
   "/compras": "Compras", "/compras/nueva": "Nueva compra", "/compras/proveedores": "Proveedores",
   "/inventario": "Kardex", "/auditoria": "Auditoría", "/usuarios": "Usuarios", "/metodos-pago": "Métodos de pago",

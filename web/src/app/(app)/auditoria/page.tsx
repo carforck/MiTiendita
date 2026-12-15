@@ -6,7 +6,7 @@ import { Card, Empty, PageHeader } from "@/components/ui";
 import { formatDateTime } from "@/lib/format";
 
 export const metadata = { title: "Auditoría" };
-const ICON: Record<string, typeof Plus> = { create: Plus, update: Pencil, price_change: DollarSign, role_change: UserCog, password_reset: KeyRound, password_help: KeyRound, delete: Trash2, deactivate: Archive, activate: ArchiveRestore, void: Ban, stock_adjustment: SlidersHorizontal, open: Wallet, close: Wallet, cash_in: Wallet, cash_out: Wallet, login: LogIn };
+const ICON: Record<string, typeof Plus> = { create: Plus, update: Pencil, price_change: DollarSign, role_change: UserCog, password_reset: KeyRound, password_help: KeyRound, password_change: KeyRound, delete: Trash2, deactivate: Archive, activate: ArchiveRestore, void: Ban, stock_adjustment: SlidersHorizontal, open: Wallet, close: Wallet, cash_in: Wallet, cash_out: Wallet, login: LogIn };
 
 export default async function AuditoriaPage() {
   await requirePage("audit.view");

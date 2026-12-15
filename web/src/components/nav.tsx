@@ -94,7 +94,13 @@ export function Nav({ user, devMode = false, badges }: { user: { name: string; r
   const history = useHistoryNav();
   return (
     <>
-      <MobileTopBar nav={history} right={devMode ? <DevRoleSelect role={user.role} /> : undefined} />
+      <MobileTopBar nav={history} right={<>
+        {devMode && <DevRoleSelect role={user.role} />}
+        <Link href="/perfil" aria-label={`Mi perfil: ${user.name}`} aria-current={path === "/perfil" ? "page" : undefined}
+          className={clsx("grid size-8 place-items-center rounded-full text-[11px] font-semibold", path === "/perfil" ? "bg-accent text-white" : "bg-accent-soft text-accent")}>
+          {initials}
+        </Link>
+      </>} />
       <SwipeNav nav={history} />
       <NavCoach />
       {/* Barra lateral (tablet/escritorio) */}
@@ -110,12 +116,15 @@ export function Nav({ user, devMode = false, badges }: { user: { name: string; r
           <Groups groups={groups} active={active} badges={badges} />
         </nav>
         {devMode && <DevRoleSwitch role={user.role} />}
-        <div className="mt-3 flex items-center gap-3 rounded-xl border-t border-line px-2 pt-3">
-          <div className="grid size-8 place-items-center rounded-full bg-accent-soft text-xs font-semibold text-accent">{initials}</div>
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-sm font-medium">{user.name}</div>
-            <div className="text-xs text-ink-2">{ROLE_LABEL[user.role]}</div>
-          </div>
+        <div className="mt-3 flex items-center gap-1 border-t border-line pt-3">
+          <Link href="/perfil" title="Mi perfil" aria-current={path === "/perfil" ? "page" : undefined}
+            className={clsx("flex min-w-0 flex-1 items-center gap-3 rounded-xl px-2 py-1.5", path === "/perfil" ? "bg-accent-soft" : "hover:bg-line/50")}>
+            <div className="grid size-8 shrink-0 place-items-center rounded-full bg-accent-soft text-xs font-semibold text-accent">{initials}</div>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-sm font-medium">{user.name}</div>
+              <div className="text-xs text-ink-2">{ROLE_LABEL[user.role]} · Mi perfil</div>
+            </div>
+          </Link>
           {!devMode && <form action={logoutAction}>
             <button className="rounded-lg p-1.5 text-ink-2 hover:bg-line/50 hover:text-ink" aria-label="Cerrar sesión">
               <LogOut className="size-4" />
@@ -150,7 +159,7 @@ export function Nav({ user, devMode = false, badges }: { user: { name: string; r
             <div className="mx-auto mb-3 h-1 w-9 rounded-full bg-line" aria-hidden />
             <div className="mb-4 flex items-center gap-3 px-2">
               <div className="grid size-10 place-items-center rounded-full bg-accent-soft text-sm font-semibold text-accent">{initials}</div>
-              <div className="min-w-0 flex-1"><div className="truncate font-medium">{user.name}</div><div className="text-xs text-ink-2">{ROLE_LABEL[user.role]}</div></div>
+              <Link href="/perfil" onClick={() => setMore(false)} className="min-w-0 flex-1"><div className="truncate font-medium">{user.name}</div><div className="text-xs text-accent">{ROLE_LABEL[user.role]} · Ver mi perfil</div></Link>
               <button onClick={() => setMore(false)} className="rounded-full bg-surface-2 p-1.5 text-ink-2" aria-label="Cerrar"><X className="size-4" /></button>
             </div>
             <Groups groups={groups} active={active} onPick={() => setMore(false)} badges={badges} />
