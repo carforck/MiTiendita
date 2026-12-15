@@ -15,11 +15,11 @@ async function UserNav() {
 export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
     <div className="min-h-dvh">
-      <Suspense fallback={<aside className="fixed inset-y-0 left-0 hidden w-60 border-r border-line bg-glass md:block" />}>
+      <Suspense fallback={<aside className="fixed inset-y-0 left-0 hidden w-[var(--sb-w)] border-r border-line bg-glass md:block" />}>
         <UserNav />
       </Suspense>
       {/* Móvil: barra superior (atrás/adelante) y pestañas abajo; desde md, barra lateral */}
-      <main className="pb-24 pt-[var(--app-top)] md:pb-0 md:pl-60">{children}</main>
+      <main className="pb-24 pt-[var(--app-top)] md:pb-0 md:pl-[var(--sb-w)] md:transition-[padding] md:duration-200">{children}</main>
     </div>
   );
 }

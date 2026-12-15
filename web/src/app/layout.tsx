@@ -17,7 +17,9 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="es" className={`${inter.variable} h-full antialiased`}>
+    <html lang="es" className={`${inter.variable} h-full antialiased`} suppressHydrationWarning>
+      {/* Aplica la preferencia de la barra lateral antes de pintar (sin parpadeo) */}
+      <head><script dangerouslySetInnerHTML={{ __html: `try{var s=localStorage.getItem("mt-sb");if(s)document.documentElement.dataset.sb=s}catch(e){}` }} /></head>
       <body className="min-h-full">{children}</body>
     </html>
   );

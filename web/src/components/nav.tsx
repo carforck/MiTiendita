@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, useTransition } from "react";
 import clsx from "clsx";
-import { BarChart3, Boxes, ClipboardList, Ellipsis, LayoutGrid, LogOut, Receipt, ReceiptText, ShieldCheck, ShoppingBag, Store, Truck, UserCog, Users, Wallet, X, CreditCard } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, BarChart3, Boxes, ClipboardList, Ellipsis, LayoutGrid, LogOut, Receipt, ReceiptText, ShieldCheck, ShoppingBag, Store, Truck, UserCog, Users, Wallet, X, CreditCard } from "lucide-react";
 import type { Permission, Role } from "@/domain/permissions";
 import { ROLE_LABEL, can } from "@/domain/permissions";
 import { devRoleAction, logoutAction } from "@/app/actions";
@@ -50,17 +50,20 @@ function NavLink({ item, active, onClick, badge }: { item: Item; active: boolean
     <Link
       href={href}
       onClick={onClick}
+      title={label}
+      aria-label={label}
       aria-current={active ? "page" : undefined}
       className={clsx(
-        "flex items-center gap-3 rounded-[10px] px-2 py-1.5 text-[14px] transition",
+        "relative flex items-center gap-3 rounded-[10px] px-2 py-1.5 text-[14px] transition",
         active ? "bg-black/[0.07] font-semibold text-ink" : "text-ink hover:bg-black/[0.04]",
       )}
     >
       <span className={clsx("grid size-7 shrink-0 place-items-center rounded-[8px] text-white shadow-sm", tint(color).solid)}>
         <Icon className="size-4" strokeWidth={2.1} />
       </span>
-      <span className="flex-1">{label}</span>
-      {!!badge && <span className="tabular min-w-5 rounded-full bg-danger px-1.5 text-center text-[11px] font-semibold leading-5 text-white" aria-label={`${badge} pendientes`}>{badge}</span>}
+      <span className="sb-text flex-1 truncate">{label}</span>
+      {!!badge && <span className="sb-only absolute left-7 top-1 size-2.5 rounded-full border-2 border-[#fafafc] bg-danger" aria-hidden />}
+      {!!badge && <span className="sb-text tabular min-w-5 rounded-full bg-danger px-1.5 text-center text-[11px] font-semibold leading-5 text-white" aria-label={`${badge} pendientes`}>{badge}</span>}
     </Link>
   );
 }
@@ -70,7 +73,8 @@ function Groups({ groups, active, onPick, badges }: { groups: typeof GROUPS; act
     <>
       {groups.map((g) => (
         <div key={g.title || "inicio"} className="mb-3">
-          {g.title && <div className="mb-1 px-2 text-[11px] font-semibold uppercase tracking-wider text-ink-2">{g.title}</div>}
+          {g.title && <div className="sb-only mx-2 mb-2 border-t border-line" aria-hidden />}
+          {g.title && <div className="sb-text mb-1 px-2 text-[11px] font-semibold uppercase tracking-wider text-ink-2">{g.title}</div>}
           <div className="flex flex-col gap-0.5">
             {g.items.map((i) => <NavLink key={i.href} item={i} active={active(i.href)} onClick={onPick} badge={badges?.[i.href]} />)}
           </div>
@@ -104,28 +108,29 @@ export function Nav({ user, devMode = false, badges }: { user: { name: string; r
       <SwipeNav nav={history} />
       <NavCoach />
       {/* Barra lateral (tablet/escritorio) */}
-      <aside className="no-print fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-line bg-[#fafafc]/90 px-3 py-5 backdrop-blur-xl md:flex">
-        <div className="mb-5 flex items-center gap-2.5 pl-2">
-          <div className="grid size-9 place-items-center rounded-[11px] bg-gradient-to-b from-[#4cd964] to-[#1fa045] text-white shadow-sm shadow-[#34c759]/40">
+      <aside className="no-print fixed inset-y-0 left-0 z-30 hidden w-[var(--sb-w)] flex-col overflow-hidden transition-[width] duration-200 border-r border-line bg-[#fafafc]/90 px-3 py-5 backdrop-blur-xl md:flex">
+        <div className="mb-5 flex items-center gap-2.5 pl-1">
+          <Link href="/" title="Inicio" aria-label="MiTiendita, ir al inicio" className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-gradient-to-b from-[#4cd964] to-[#1fa045] text-white shadow-sm shadow-[#34c759]/40">
             <Store className="size-[18px]" strokeWidth={2.2} />
-          </div>
-          <div className="min-w-0 flex-1 leading-tight"><div className="font-semibold tracking-tight">MiTiendita</div><div className="text-[11px] text-ink-2">Market de barrio</div></div>
-          <HistoryButtons nav={history} />
+          </Link>
+          <div className="sb-text min-w-0 flex-1 leading-tight"><div className="font-semibold tracking-tight">MiTiendita</div><div className="text-[11px] text-ink-2">Market de barrio</div></div>
+          <div className="sb-text"><HistoryButtons nav={history} /></div>
         </div>
         <nav className="-mx-1 flex-1 overflow-y-auto px-1" aria-label="Menú principal">
           <Groups groups={groups} active={active} badges={badges} />
         </nav>
-        {devMode && <DevRoleSwitch role={user.role} />}
+        {devMode && <div className="sb-text"><DevRoleSwitch role={user.role} /></div>}
+        <SidebarToggle />
         <div className="mt-3 flex items-center gap-1 border-t border-line pt-3">
           <Link href="/perfil" title="Mi perfil" aria-current={path === "/perfil" ? "page" : undefined}
             className={clsx("flex min-w-0 flex-1 items-center gap-3 rounded-xl px-2 py-1.5", path === "/perfil" ? "bg-accent-soft" : "hover:bg-line/50")}>
             <div className="grid size-8 shrink-0 place-items-center rounded-full bg-accent-soft text-xs font-semibold text-accent">{initials}</div>
-            <div className="min-w-0 flex-1">
+            <div className="sb-text min-w-0 flex-1">
               <div className="truncate text-sm font-medium">{user.name}</div>
               <div className="truncate text-xs text-ink-2">{ROLE_LABEL[user.role]}</div>
             </div>
           </Link>
-          {!devMode && <form action={logoutAction}>
+          {!devMode && <form action={logoutAction} className="sb-text">
             <button className="rounded-lg p-1.5 text-ink-2 hover:bg-line/50 hover:text-ink" aria-label="Cerrar sesión">
               <LogOut className="size-4" />
             </button>
@@ -170,6 +175,27 @@ export function Nav({ user, devMode = false, badges }: { user: { name: string; r
         </div>
       )}
     </>
+  );
+}
+
+/** Contraer/expandir la barra lateral; la preferencia queda en este dispositivo. */
+function SidebarToggle() {
+  const toggle = () => {
+    const el = document.documentElement;
+    const collapsed = getComputedStyle(el).getPropertyValue("--sb-w").trim() !== "15rem";
+    const next = collapsed ? "open" : "collapsed";
+    el.dataset.sb = next;
+    try { localStorage.setItem("mt-sb", next); } catch {}
+  };
+  return (
+    <button type="button" onClick={toggle} title="Contraer o expandir el menú"
+      className="mt-2 flex items-center gap-3 rounded-[10px] px-2 py-1.5 text-[13px] text-ink-2 transition hover:bg-black/[0.04] hover:text-ink">
+      <span className="grid size-7 shrink-0 place-items-center">
+        <PanelLeftClose className="sb-text size-[18px]" /><PanelLeftOpen className="sb-only size-[18px]" />
+      </span>
+      <span className="sb-text">Contraer menú</span>
+      <span className="sr-only">Contraer o expandir el menú</span>
+    </button>
   );
 }
 

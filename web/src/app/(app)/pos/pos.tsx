@@ -290,7 +290,7 @@ export function Pos(props: {
       {/* Carrito: panel fijo en escritorio, hoja inferior en móvil */}
       <aside className="hidden w-[360px] shrink-0 border-l border-line bg-surface lg:flex xl:w-[380px]">{cart}</aside>
       {lines.length > 0 && (
-        <button onClick={() => setCartOpen(true)} className={clsx("fixed bottom-20 z-20 flex items-center justify-between rounded-2xl bg-accent px-5 text-white shadow-lg shadow-accent/30 md:bottom-6 md:left-[calc(15rem+1.5rem)] lg:hidden", tablet ? "inset-x-4 h-16" : "inset-x-4 h-14")}>
+        <button onClick={() => setCartOpen(true)} className={clsx("fixed bottom-20 z-20 flex items-center justify-between rounded-2xl bg-accent px-5 text-white shadow-lg shadow-accent/30 md:bottom-6 md:left-[calc(var(--sb-w)+1.5rem)] lg:hidden", tablet ? "inset-x-4 h-16" : "inset-x-4 h-14")}>
           <span className="flex items-center gap-2 font-medium"><ShoppingCart className="size-5" /> {count} {count === 1 ? "artículo" : "artículos"}</span>
           <span className="tabular text-lg font-semibold">{formatMoney(total)}</span>
         </button>
