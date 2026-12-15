@@ -8,6 +8,8 @@ import { can } from "@/domain/permissions";
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { SaleActions } from "./sale-actions";
+import { ReceiptButton } from "./receipt-button";
+import { whatsappEnabled } from "@/server/whatsapp";
 
 export default async function VentaPage({ params }: PageProps<"/ventas/[id]">) {
   const user = await requirePage("sale.create");
@@ -22,11 +24,12 @@ export default async function VentaPage({ params }: PageProps<"/ventas/[id]">) {
   // R21: sin view_all solo se ven las ventas propias, también por URL directa
   if (row.s.userId !== user.id && !can(user.role, "sale.view_all")) redirect("/ventas");
   const { s } = row;
-  const [lines, payments, returns, methods] = await Promise.all([
+  const [lines, payments, returns, methods, buyer] = await Promise.all([
     db.select().from(schema.saleLines).where(eq(schema.saleLines.saleId, id)).orderBy(asc(schema.saleLines.id)),
     db.select({ p: schema.salePayments, name: schema.paymentMethods.name }).from(schema.salePayments).innerJoin(schema.paymentMethods, eq(schema.paymentMethods.id, schema.salePayments.methodId)).where(eq(schema.salePayments.saleId, id)),
     db.select({ r: schema.saleReturns, by: schema.users.name }).from(schema.saleReturns).innerJoin(schema.users, eq(schema.users.id, schema.saleReturns.userId)).where(eq(schema.saleReturns.saleId, id)),
     db.select({ id: schema.paymentMethods.id, name: schema.paymentMethods.name }).from(schema.paymentMethods).where(eq(schema.paymentMethods.active, true)),
+    s.customerId ? db.select({ id: schema.customers.id, name: schema.customers.name, phone: schema.customers.phone }).from(schema.customers).where(eq(schema.customers.id, s.customerId)).then((r) => r[0] ?? null) : null,
   ]);
   const showCost = can(user.role, "report.view");
   const returned = returns.reduce((t, r) => t + r.r.total, 0);
@@ -37,15 +40,24 @@ export default async function VentaPage({ params }: PageProps<"/ventas/[id]">) {
       <PageHeader
         title={`Venta #${s.id}`}
         subtitle={<>{formatDateTime(s.createdAt)} · {row.seller} · {s.customerName} {s.status === "voided" && <Badge tone="danger">Anulada</Badge>}</>}
-        actions={s.status === "completed" && (can(user.role, "sale.void") || can(user.role, "return.create")) ? (
-          <SaleActions
+        actions={s.status === "completed" ? (<>
+          <ReceiptButton
+            customer={buyer}
+            waDirect={whatsappEnabled()}
+            receipt={{
+              saleId: s.id, at: s.createdAt, cashier: row.seller, customer: s.customerName, total: s.total, change: s.change,
+              lines: lines.map((l) => ({ name: l.name, quantity: l.quantity, price: l.unitPrice, amount: l.net })),
+              payments: payments.map(({ p, name }) => ({ name: `${name}${p.channel ? ` · ${p.channel}` : ""}`, amount: p.tendered })),
+            }}
+          />
+          {(can(user.role, "sale.void") || can(user.role, "return.create")) && <SaleActions
             saleId={s.id}
             canVoid={can(user.role, "sale.void") && lines.every((l) => l.returnedQty === 0)}
             canReturn={can(user.role, "return.create")}
             lines={lines.map((l) => ({ id: l.id, name: l.name, pending: l.quantity - l.returnedQty }))}
             methods={methods}
-          />
-        ) : undefined}
+          />}
+        </>) : undefined}
       />
       {s.status === "voided" && <Card className="mb-4 border-danger/30 bg-danger/5 p-4 text-sm">Anulada el {formatDateTime(s.voidedAt!)}: {s.voidReason}</Card>}
       <Card className="overflow-x-auto">

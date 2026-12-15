@@ -5,6 +5,7 @@ import { openSessionOf } from "@/server/cash";
 import { can } from "@/domain/permissions";
 import { productImageUrl } from "@/lib/images";
 import { PosClient as Pos } from "./pos-client";
+import { whatsappEnabled } from "@/server/whatsapp";
 
 export const metadata = { title: "Vender" };
 
@@ -18,7 +19,7 @@ export default async function PosPage() {
       .orderBy(asc(schema.products.name)),
     db.select().from(schema.categories).where(eq(schema.categories.active, true)).orderBy(asc(schema.categories.id)),
     db.select().from(schema.paymentMethods).where(eq(schema.paymentMethods.active, true)).orderBy(asc(schema.paymentMethods.id)),
-    db.select({ id: schema.customers.id, name: schema.customers.name, docId: schema.customers.docId }).from(schema.customers).where(eq(schema.customers.active, true)).orderBy(asc(schema.customers.name)),
+    db.select({ id: schema.customers.id, name: schema.customers.name, docId: schema.customers.docId, phone: schema.customers.phone }).from(schema.customers).where(eq(schema.customers.active, true)).orderBy(asc(schema.customers.name)),
     openSessionOf(user.id),
   ]);
   return (
@@ -30,6 +31,7 @@ export default async function PosPage() {
       cashOpen={!!session}
       canDiscount={can(user.role, "sale.discount")}
       cashier={user.name}
+      waDirect={whatsappEnabled()}
     />
   );
 }

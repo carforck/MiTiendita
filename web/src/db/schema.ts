@@ -300,3 +300,15 @@ export const auditLog = pgTable(
   },
   (t) => [index("audit_created_idx").on(t.createdAt), index("audit_entity_idx").on(t.entity, t.entityId)],
 );
+
+/**
+ * Factura compartida por WhatsApp: la imagen (PNG del ticket) que se ve al abrir el enlace /f/<token>.
+ * El token es un UUID aleatorio: el enlace es público pero imposible de adivinar.
+ */
+export const invoiceShares = pgTable("invoice_shares", {
+  token: uuid("token").primaryKey(),
+  saleId: integer("sale_id").notNull().references(() => sales.id, { onDelete: "cascade" }),
+  userId: integer("user_id").notNull().references(() => users.id),
+  data: bytea("data").notNull(),
+  createdAt: createdAt(),
+});

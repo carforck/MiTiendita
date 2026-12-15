@@ -41,6 +41,24 @@ Métodos de pago: Efectivo (único con vuelto), Datáfono y Transferencia.
 - Cámara: botón de escáner en el buscador y en el código del producto. Requiere localhost o HTTPS.
 - Foto del producto: "Tomar foto" (cámara del celular/tablet) o "Subir". Se guarda reducida (WebP 480 px) en Postgres.
 
+## Factura por WhatsApp
+Al cobrar (y en el detalle de cada venta → "Factura") está **WhatsApp** junto a Imprimir. Si el cliente tiene celular
+se usa ese; si no, pide el número (y el nombre si era consumidor final) y lo guarda para la próxima compra.
+Lo que se envía es la **imagen** de la factura (la misma que se imprime), nunca un texto:
+- **Automático** (recomendado): con `WHATSAPP_TOKEN` y `WHATSAPP_PHONE_NUMBER_ID` (WhatsApp Business Cloud API de Meta)
+  en `web/.env.local`, la imagen llega sola al chat del cliente. A clientes que no le han escrito a la tienda en 24 h
+  WhatsApp solo deja escribirles con una plantilla aprobada con encabezado de imagen: `WHATSAPP_TEMPLATE`. Detalle en `src/server/whatsapp.ts`.
+- **Sin API (gratis)**: un solo botón "Enviar factura a 300…" abre el chat del cliente con un mensaje listo que
+  trae el enlace de la factura (`/f/<token>`, público pero imposible de adivinar); WhatsApp lo muestra con la imagen
+  de vista previa y solo hay que tocar Enviar. El mismo toque copia la imagen por si se quiere pegar completa.
+  Ninguna web puede abrir un chat con un archivo ya adjunto (wa.me solo acepta texto), por eso va como enlace.
+  El enlace solo abre para el cliente cuando la app está publicada en internet (en local solo dentro de la Wi‑Fi).
+El pie de la factura dice "Desarrollado por Vanttage" y el teléfono de `NEXT_PUBLIC_VENDOR_PHONE`.
+
+## Navegación
+Atrás/adelante: flechas ‹ › junto al logo (escritorio/tablet) y barra superior en el móvil, que muestra a dónde vuelves.
+En pantallas táctiles: deslizar → vuelve, deslizar ← avanza. La primera vez aparece una guía corta.
+
 ## Modo prueba (autenticación desactivada)
 `web/.env.local` tiene `AUTH_DISABLED=true`: no se pide login y en la barra lateral aparece **"Modo prueba · ver como"**
 para cambiar entre Admin, Cajero y Comprador. Los permisos de cada rol se siguen aplicando.

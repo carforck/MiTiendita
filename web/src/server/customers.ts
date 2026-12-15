@@ -193,3 +193,27 @@ export async function updateCustomer(user: SessionUser, id: number, input: Custo
 }
 
 const FIELD_LABEL: Record<keyof CustomerData, string> = { name: "nombre", docId: "documento", phone: "celular", email: "correo" };
+
+/**
+ * Guarda el WhatsApp de un cliente para enviarle la factura (desde el cobro).
+ * - Con `customerId`: actualiza solo el celular (misma validación y auditoría que editar).
+ * - Sin cliente (consumidor final): si ya hay un cliente activo con ese celular lo reutiliza; si no, lo crea.
+ */
+export async function saveCustomerPhone(
+  user: SessionUser,
+  input: { customerId: number | null; name: string; phone: string },
+): Promise<{ id: number; name: string; phone: string; created: boolean }> {
+  if (input.customerId) {
+    const [cur] = await db.select().from(c).where(eq(c.id, input.customerId));
+    if (!cur) throw new BizError("not_found", "Cliente no encontrado.");
+    const r = await updateCustomer(user, cur.id, { name: cur.name, docId: cur.docId, phone: input.phone, email: cur.email });
+    const [row] = await db.select({ phone: c.phone }).from(c).where(eq(c.id, cur.id));
+    return { id: r.id, name: r.name, phone: row.phone ?? "", created: false };
+  }
+  const v = validateCustomer({ name: input.name, phone: input.phone });
+  if (!v.ok) throw invalid(v.errors);
+  const [existing] = await db.select({ id: c.id, name: c.name }).from(c).where(and(eq(c.phone, v.data.phone!), eq(c.active, true))).limit(1);
+  if (existing) return { ...existing, phone: v.data.phone!, created: false };
+  const r = await createCustomer(user, { name: input.name, phone: input.phone });
+  return { id: r.id, name: r.name, phone: v.data.phone!, created: true };
+}

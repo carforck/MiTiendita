@@ -2,7 +2,7 @@
 import { uuid } from "@/lib/uuid";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import clsx from "clsx";
-import { Check, Keyboard, Minus, Plus, Printer, ScanBarcode, Search, ShoppingCart, Tablet, Trash2, User, X } from "lucide-react";
+import { Check, Keyboard, Minus, Plus, ScanBarcode, Search, ShoppingCart, Tablet, Trash2, User, X } from "lucide-react";
 import { Clock } from "@/components/clock";
 import { Keypad } from "@/components/keypad";
 import { CameraScanner, beep, useScannerGun } from "@/components/barcode";
@@ -14,12 +14,15 @@ import { checkoutAction } from "@/app/actions";
 import { Badge, Button, Input } from "@/components/ui";
 import { IconTile } from "@/components/icons";
 import { formatMoney, formatTyping, toCents } from "@/domain/money";
+import { sameCode } from "@/domain/products";
 import { MoneyInput } from "@/components/money-input";
+import { ReceiptDialog, type ReceiptCustomer, type ReceiptData } from "@/components/receipt";
 
 type Product = { id: number; code: string; name: string; icon: string | null; price: number; stock: number; minStock: number; categoryId: number; imageUrl: string | null };
 type Method = { id: number; name: string; kind: "cash" | "other"; icon: string; channels: string[] | null; asksReference: boolean };
 type Line = { productId: number; quantity: number };
-type Receipt = { saleId: number; total: number; change: number; lines: { name: string; quantity: number; price: number }[]; payments: { name: string; amount: number }[]; at: Date; customer: string };
+type Receipt = ReceiptData & { buyer: ReceiptCustomer };
+type Customer = { id: number; name: string; docId: string | null; phone: string | null };
 
 const STORE_KEY = "mt-pos-cart";
 function loadCart(): { lines: Line[]; checkoutId: string; customerId: number | null } {
@@ -34,10 +37,11 @@ export function Pos(props: {
   products: Product[];
   categories: { id: number; name: string; icon: string; color: string }[];
   methods: Method[];
-  customers: { id: number; name: string; docId: string | null }[];
+  customers: Customer[];
   cashOpen: boolean;
   canDiscount: boolean;
   cashier: string;
+  waDirect: boolean;
 }) {
   const { products, methods } = props;
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
@@ -96,7 +100,7 @@ export function Pos(props: {
   // Código leído por pistola, cámara o Enter en el buscador
   const onCode = (raw: string, qty = 1) => {
     const code = raw.trim();
-    const p = products.find((x) => x.code === code);
+    const p = products.find((x) => sameCode(x.code, code));
     if (!p) { beep(false); toast(`Código ${code} no registrado`); return; }
     if (inCart(p.id) + qty > p.stock) { beep(false); toast(`Sin stock suficiente de ${p.name}`); return; }
     beep();
@@ -150,7 +154,7 @@ export function Pos(props: {
     const qty = mult ? Number(mult[1]) : 1;
     const q = mult ? mult[2].trim() : raw;
     if (sel >= 0 && filtered[sel] && !mult) { add(filtered[sel]); setQuery(""); setSel(-1); return; }
-    if (products.some((p) => p.code === q)) { onCode(q, qty); setQuery(""); return; }
+    if (products.some((p) => sameCode(p.code, q))) { onCode(q, qty); setQuery(""); return; }
     const hits = mult ? products.filter((p) => p.name.toLowerCase().includes(q.toLowerCase()) || p.code.includes(q)) : filtered;
     if (hits.length === 1) { add(hits[0], qty); setQuery(""); setSel(-1); return; }
     if (/^\d{6,}$/.test(q)) { onCode(q, qty); setQuery(""); return; }
@@ -198,7 +202,7 @@ export function Pos(props: {
   );
 
   return (
-    <div className="flex h-dvh flex-col lg:flex-row">
+    <div className="flex h-[calc(100dvh-var(--app-top)-6rem)] flex-col md:h-dvh lg:flex-row">
       <section className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-10 space-y-3 border-b border-line bg-glass px-4 pb-3 pt-4 backdrop-blur-xl md:px-6 md:pt-6">
           {!props.cashOpen && (
@@ -302,9 +306,10 @@ export function Pos(props: {
           onPay={async (payments, orderDiscount) => {
             const r = await checkoutAction({ checkoutId, items: lines, payments, orderDiscount, customerId });
             if (!r.ok) return r.message;
-            const cust = props.customers.find((c) => c.id === customerId)?.name ?? "Consumidor final";
+            const buyer = props.customers.find((c) => c.id === customerId) ?? null;
             done({
-              saleId: r.data.saleId, total: r.data.total, change: r.data.change, at: new Date(), customer: cust,
+              saleId: r.data.saleId, total: r.data.total, change: r.data.change, at: new Date(), cashier: props.cashier,
+              customer: buyer?.name ?? "Consumidor final", buyer: buyer && { id: buyer.id, name: buyer.name, phone: buyer.phone },
               lines: lines.map((l) => ({ name: byId.get(l.productId)!.name, quantity: l.quantity, price: byId.get(l.productId)!.price })),
               payments: payments.map((p) => ({ name: `${methods.find((m) => m.id === p.methodId)!.name}${p.channel ? ` · ${p.channel}` : ""}${p.reference ? ` (${p.reference})` : ""}`, amount: p.amount })),
             });
@@ -313,9 +318,14 @@ export function Pos(props: {
           }}
         />
       )}
-      {receipt && <ReceiptDialog r={receipt} cashier={props.cashier} onClose={() => { setReceipt(null); searchRef.current?.focus(); }} />}
+      {receipt && <ReceiptDialog r={receipt} customer={receipt.buyer} waDirect={props.waDirect} onClose={() => { setReceipt(null); searchRef.current?.focus(); }} />}
       {help && <ShortcutsHelp onClose={() => { setHelp(false); searchRef.current?.focus(); }} />}
-      {scanning && <CameraScanner onClose={() => setScanning(false)} accept={(c) => (products.some((p) => p.code === c) ? null : `Código ${c} no registrado`)} onDetected={(c) => { setScanning(false); onCode(c); }} />}
+      {scanning && <CameraScanner onClose={() => setScanning(false)} accept={(c) => (products.some((p) => sameCode(p.code, c)) ? null : `Código ${c} no registrado`)} onDetected={(c) => {
+        setScanning(false);
+        onCode(c);
+        // No registrado: el código queda escrito en el buscador para verlo, corregirlo o buscarlo
+        if (!products.some((p) => sameCode(p.code, c))) { setQuery(c); setSel(-1); searchRef.current?.focus(); }
+      }} />}
       {flash && <div role="status" className="fixed left-1/2 top-6 z-50 -translate-x-1/2 rounded-full bg-ink px-4 py-2 text-sm text-bg shadow-lg">{flash}</div>}
     </div>
   );
@@ -327,7 +337,7 @@ function Chip({ active, ...p }: React.ComponentProps<"button"> & { active: boole
 
 function Sheet({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
   return (
-    <div className="fixed inset-0 z-40 lg:hidden">
+    <div role="dialog" aria-modal aria-label="Carrito" className="fixed inset-0 z-40 lg:hidden">
       <div className="absolute inset-0 bg-black/30 backdrop-blur-[2px]" onClick={onClose} />
       <div className="absolute inset-x-0 bottom-0 flex max-h-[88dvh] rounded-t-[24px] bg-surface shadow-2xl">
         <div className="absolute left-1/2 top-2 h-1.5 w-10 -translate-x-1/2 rounded-full bg-line" />
@@ -339,7 +349,7 @@ function Sheet({ children, onClose }: { children: React.ReactNode; onClose: () =
 
 function CartPanel(p: {
   lines: Line[]; byId: Map<number, Product>; total: number; count: number; setQty: (id: number, q: number) => void;
-  customers: { id: number; name: string; docId: string | null }[]; customerId: number | null; setCustomerId: (n: number | null) => void;
+  customers: Customer[]; customerId: number | null; setCustomerId: (n: number | null) => void;
   onPay: () => void; cashOpen: boolean; onClear: () => void; look: (p: Product) => { name: string; color: string }; tablet: boolean;
   activeLine: number | null; onSelectLine: (id: number) => void;
 }) {
@@ -520,40 +530,6 @@ function PayDialog({ total, methods, canDiscount, tablet, onClose, onPay }: {
         <Button size="lg" className={clsx("mt-5 w-full", tablet && "h-16 rounded-2xl text-lg")} disabled={pending || missing > 0} onClick={submit}>
           {pending ? "Registrando…" : <><Check className="size-5" /> Confirmar cobro</>}
         </Button>
-      </div>
-    </div>
-  );
-}
-
-function ReceiptDialog({ r, cashier, onClose }: { r: Receipt; cashier: string; onClose: () => void }) {
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="no-print absolute inset-0 bg-black/30 backdrop-blur-sm" />
-      <div className="relative w-full max-w-sm rounded-[24px] bg-surface p-6 shadow-2xl print:shadow-none">
-        <div className="no-print mb-4 flex flex-col items-center text-center">
-          <div className="mb-2 grid size-12 place-items-center rounded-full bg-ok text-white"><Check className="size-6" strokeWidth={3} /></div>
-          <div className="text-lg font-semibold">Venta registrada</div>
-          {r.change > 0 && <div className="tabular mt-1 text-2xl font-semibold text-ok">Vuelto {formatMoney(r.change)}</div>}
-        </div>
-        {/* Ticket 80 mm */}
-        <div id="ticket" className="tabular mx-auto w-full max-w-[300px] rounded-xl border border-dashed border-line p-4 font-mono text-[12px] leading-5">
-          <div className="text-center font-semibold">MiTiendita</div>
-          <div className="text-center">Venta #{r.saleId} · {r.at.toLocaleString("es-CO")}</div>
-          <div className="text-center">Atendió: {cashier} · {r.customer}</div>
-          <hr className="my-2 border-dashed border-line" />
-          {r.lines.map((l, i) => (
-            <div key={i} className="flex justify-between gap-2"><span className="truncate">{l.quantity} × {l.name}</span><span>{formatMoney(l.quantity * l.price)}</span></div>
-          ))}
-          <hr className="my-2 border-dashed border-line" />
-          <div className="flex justify-between font-semibold"><span>TOTAL</span><span>{formatMoney(r.total)}</span></div>
-          {r.payments.map((p, i) => <div key={i} className="flex justify-between"><span>{p.name}</span><span>{formatMoney(p.amount)}</span></div>)}
-          {r.change > 0 && <div className="flex justify-between"><span>Vuelto</span><span>{formatMoney(r.change)}</span></div>}
-          <div className="mt-2 text-center">¡Gracias por su compra!</div>
-        </div>
-        <div className="no-print mt-5 grid grid-cols-2 gap-3">
-          <Button variant="secondary" onClick={() => window.print()}><Printer className="size-4" /> Imprimir</Button>
-          <Button onClick={onClose} autoFocus>Nueva venta</Button>
-        </div>
       </div>
     </div>
   );
