@@ -75,7 +75,7 @@ export default async function PerfilPage() {
         </div>
       )}
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2">
         <Card className="p-5">
           <h3 className="mb-3 flex items-center gap-2 font-semibold"><ShieldCheck className="size-4 text-accent" /> Lo que puedes hacer</h3>
           <ul className="space-y-1.5 text-sm">
