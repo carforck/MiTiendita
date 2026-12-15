@@ -17,14 +17,14 @@ export async function loginAction(_: unknown, fd: FormData) {
   const u = await login(email, String(fd.get("password") ?? ""));
   if (!u) return { error: "Correo o contraseña incorrectos." };
   loginLimiter.success(email, ip);
-  redirect(u.role === "cajero" ? "/pos" : "/");
+  redirect("/");
 }
 
 /** Botones "Entrar como…" del login (DEMO_LOGIN=true o modo prueba local). */
 export async function demoLoginAction(role: string) {
   const r = await run(() => loginAsRole(role));
   if (!r.ok) return { error: r.message };
-  redirect(role === "cajero" ? "/pos" : role === "comprador" ? "/productos" : "/");
+  redirect("/");
 }
 
 /**
@@ -42,7 +42,7 @@ export async function passwordHelpAction(_: unknown, fd: FormData) {
 
 export async function devRoleAction(role: string) {
   await setDevRole(role);
-  redirect(role === "cajero" ? "/pos" : role === "comprador" ? "/productos" : "/");
+  redirect("/");
 }
 
 export async function logoutAction() {

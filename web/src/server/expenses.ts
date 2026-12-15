@@ -11,7 +11,7 @@ import { formatMoney } from "@/domain/money";
 import { can } from "@/domain/permissions";
 import { audit } from "./audit";
 import type { SessionUser } from "./auth";
-import { openSessionOf, sessionMoves } from "./cash";
+import { lockOpenSession, openSessionOf, sessionMoves } from "./cash";
 import { BizError } from "./errors";
 import { toWebp } from "./image-processing";
 
@@ -44,7 +44,7 @@ export async function createExpense(user: SessionUser, input: ExpenseInput, imag
     const pocket = x.paidFrom === "other" ? null : x.paidFrom;
     if (pocket) {
       if (!session) throw new BizError("no_cash", "Para pagar con efectivo de la caja o del fondo aparte abre tu turno primero.");
-      [session] = await tx.select().from(schema.cashSessions).where(eq(schema.cashSessions.id, session.id)).for("update");
+      session = await lockOpenSession(tx, session.id);
       const moves = await sessionMoves(session.id, tx);
       if (pocket === "fund" && session.fundOpening <= 0 && !moves.some((m) => m.pocket === "fund")) {
         throw new BizError("no_fund", "Este turno no tiene fondo aparte para proveedores.");

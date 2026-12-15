@@ -9,7 +9,7 @@ import { can } from "@/domain/permissions";
 import { formatMoney, type Cents } from "@/domain/money";
 import { audit } from "./audit";
 import type { SessionUser } from "./auth";
-import { openSessionOf } from "./cash";
+import { lockOpenSession, openSessionOf } from "./cash";
 import { BizError, isUniqueViolation } from "./errors";
 import { moveStock } from "./stock";
 
@@ -54,6 +54,7 @@ export async function checkout(user: SessionUser, input: CheckoutInput): Promise
 
       const session = await openSessionOf(user.id, tx);
       if (!session) throw new BizError("no_cash", "Abre la caja antes de cobrar.");
+      await lockOpenSession(tx, session.id);
 
       const ids = [...new Set(input.items.map((i) => i.productId))].sort((a, b) => a - b);
       if (ids.length === 0) throw new BizError("empty_cart", PRICING_MSG.empty_cart);
@@ -181,6 +182,7 @@ export async function voidSale(user: SessionUser, saleId: number, reason: string
       }
       sessionId ??= (await openSessionOf(user.id, tx))?.id ?? null;
       if (!sessionId) throw new BizError("no_cash", "La caja de esa venta ya cerró: abre tu caja para registrar la salida de efectivo.");
+      await lockOpenSession(tx, sessionId);
       await tx.insert(schema.cashMoves).values({ sessionId, type: "void", amount: cash, saleId, userId: user.id, note: reason.trim() });
     }
     for (const l of lines) {
@@ -226,6 +228,7 @@ export async function createReturn(user: SessionUser, input: ReturnInput) {
       if (method.kind === "cash") {
         sessionId = (await openSessionOf(user.id, tx))?.id ?? null;
         if (!sessionId) throw new BizError("no_cash", "Abre la caja para reembolsar en efectivo.");
+        await lockOpenSession(tx, sessionId);
       }
       const [ret] = await tx
         .insert(schema.saleReturns)

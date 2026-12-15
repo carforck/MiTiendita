@@ -4,6 +4,7 @@ import clsx from "clsx";
 import { KeyRound, Pencil, Plus, X } from "lucide-react";
 import { Badge, Button, Card, Empty, Input, Label } from "@/components/ui";
 import { tint } from "@/components/icons";
+import { toast } from "@/components/toast";
 import { ROLE_LABEL, type Role } from "@/domain/permissions";
 import { avatarColor, initials, NAME_MAX, NAME_MIN, PASSWORD_MIN, USER_ROLES } from "@/domain/users";
 import { ROLE_TINT } from "./role-style";
@@ -25,18 +26,16 @@ import { RecordActions } from "@/components/record-actions";
 
 export function UsersPanel({ users, meId, header }: { users: UserItem[]; meId: number; header: ReactNode }) {
   const [mode, setMode] = useState<Mode | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const done = (text: string) => { setMode(null); setNotice(text); };
+  const done = (text: string, detail?: string, tone: "success" | "info" = "success") => { setMode(null); toast[tone](text, { detail }); };
 
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1 basis-72">{header}</div>
-        <Button onClick={() => { setNotice(null); setMode({ kind: "create" }); }} aria-label="Nuevo usuario" className="mt-1">
+        <Button onClick={() => setMode({ kind: "create" })} aria-label="Nuevo usuario" className="mt-1">
           <Plus className="size-4" /> Nuevo usuario
         </Button>
       </div>
-      {notice && <p role="status" className="mb-4 rounded-xl bg-ok/10 px-4 py-2.5 text-sm text-ok">{notice}</p>}
 
       <Card>
         {users.length === 0 ? <Empty title="Sin usuarios" /> : (
@@ -60,10 +59,10 @@ export function UsersPanel({ users, meId, header }: { users: UserItem[]; meId: n
                   <div className="tabular">{u.createdAt}</div>
                 </div>
                 <div className="ml-auto flex gap-1">
-                  <Button variant="ghost" size="sm" onClick={() => { setNotice(null); setMode({ kind: "edit", user: u }); }} aria-label={`Editar a ${u.name}`}>
+                  <Button variant="ghost" size="sm" onClick={() => setMode({ kind: "edit", user: u })} aria-label={`Editar a ${u.name}`}>
                     <Pencil className="size-4" /><span className="hidden sm:inline">Editar</span>
                   </Button>
-                  <Button variant="ghost" size="sm" onClick={() => { setNotice(null); setMode({ kind: "password", user: u }); }} aria-label={`Restablecer contraseña de ${u.name}`}>
+                  <Button variant="ghost" size="sm" onClick={() => setMode({ kind: "password", user: u })} aria-label={`Restablecer contraseña de ${u.name}`}>
                     <KeyRound className="size-4" /><span className="hidden sm:inline">Contraseña</span>
                   </Button>
                   {u.id !== meId && <RecordActions entity="user" id={u.id} name={u.name} active={u.active} compact />}
@@ -94,8 +93,8 @@ function RoleBadge({ role }: { role: Role }) {
   return <span className={clsx("inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold", tint(ROLE_TINT[role]).tile)}>{ROLE_LABEL[role]}</span>;
 }
 
-function Dialog({ title, onClose, onSubmit, children, error, pending, submit }: {
-  title: string; onClose: () => void; onSubmit: (fd: FormData) => void; children: ReactNode; error: string | null; pending: boolean; submit: string;
+function Dialog({ title, onClose, onSubmit, children, error, pending, submit, pendingText = "Guardando…" }: {
+  title: string; onClose: () => void; onSubmit: (fd: FormData) => void; children: ReactNode; error: string | null; pending: boolean; submit: string; pendingText?: string;
 }) {
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
@@ -108,7 +107,7 @@ function Dialog({ title, onClose, onSubmit, children, error, pending, submit }: 
         <h2 id="usr-dlg-title" className="pr-8 text-lg font-semibold">{title}</h2>
         {children}
         {error && <p role="alert" className="text-sm text-danger">{error}</p>}
-        <Button size="lg" className="w-full" disabled={pending}>{pending ? "Guardando…" : submit}</Button>
+        <Button size="lg" className="w-full" pending={pending} pendingText={pendingText}>{submit}</Button>
       </form>
     </div>
   );
@@ -148,15 +147,15 @@ function PasswordField({ label }: { label: string }) {
   );
 }
 
-function CreateDialog({ onClose, onDone }: { onClose: () => void; onDone: (t: string) => void }) {
+function CreateDialog({ onClose, onDone }: { onClose: () => void; onDone: (t: string, detail?: string) => void }) {
   const [role, setRole] = useState<Role>("cajero");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   return (
-    <Dialog title="Nuevo usuario" onClose={onClose} error={error} pending={pending} submit="Crear usuario"
+    <Dialog title="Nuevo usuario" onClose={onClose} error={error} pending={pending} submit="Crear usuario" pendingText="Creando usuario…"
       onSubmit={(fd) => start(async () => {
         const r = await createUserAction({ name: String(fd.get("name") ?? ""), email: String(fd.get("email") ?? ""), role, password: String(fd.get("password") ?? "") });
-        if (r.ok) onDone(`Usuario ${String(fd.get("name")).trim()} creado.`); else setError(r.message);
+        if (r.ok) onDone(`Usuario ${String(fd.get("name")).trim()} creado`, `Rol ${ROLE_LABEL[role]} · ya puede entrar con su correo`); else setError(r.message);
       })}>
       <NameEmail />
       <RolePicker value={role} onChange={setRole} />
@@ -166,7 +165,7 @@ function CreateDialog({ onClose, onDone }: { onClose: () => void; onDone: (t: st
   );
 }
 
-function EditDialog({ user, isMe, onClose, onDone }: { user: UserItem; isMe: boolean; onClose: () => void; onDone: (t: string) => void }) {
+function EditDialog({ user, isMe, onClose, onDone }: { user: UserItem; isMe: boolean; onClose: () => void; onDone: (t: string, detail?: string, tone?: "success" | "info") => void }) {
   const [role, setRole] = useState<Role>(user.role);
   const [active, setActive] = useState(user.active);
   const [error, setError] = useState<string | null>(null);
@@ -177,8 +176,8 @@ function EditDialog({ user, isMe, onClose, onDone }: { user: UserItem; isMe: boo
       onSubmit={(fd) => start(async () => {
         const r = await updateUserAction(user.id, { name: String(fd.get("name") ?? ""), email: String(fd.get("email") ?? ""), role, active });
         if (!r.ok) return setError(r.message);
-        if (!r.data.changed) return onDone("No había cambios que guardar.");
-        onDone(r.data.sessionsClosed > 0 ? `Cambios guardados. Se cerraron ${r.data.sessionsClosed} sesión(es) abierta(s) de ${user.name}.` : "Cambios guardados.");
+        if (!r.data.changed) return onDone("No había cambios que guardar", undefined, "info");
+        onDone(`Cambios de ${user.name} guardados`, r.data.sessionsClosed > 0 ? `Se ${r.data.sessionsClosed === 1 ? "cerró 1 sesión abierta" : `cerraron ${r.data.sessionsClosed} sesiones abiertas`}` : undefined);
       })}>
       <NameEmail name={user.name} email={user.email} />
       <RolePicker value={role} onChange={setRole} disabledOther={lockSelf} />
@@ -198,16 +197,16 @@ function EditDialog({ user, isMe, onClose, onDone }: { user: UserItem; isMe: boo
   );
 }
 
-function PasswordDialog({ user, onClose, onDone }: { user: UserItem; onClose: () => void; onDone: (t: string) => void }) {
+function PasswordDialog({ user, onClose, onDone }: { user: UserItem; onClose: () => void; onDone: (t: string, detail?: string) => void }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   return (
-    <Dialog title="Restablecer contraseña" onClose={onClose} error={error} pending={pending} submit="Restablecer"
+    <Dialog title="Restablecer contraseña" onClose={onClose} error={error} pending={pending} submit="Restablecer" pendingText="Restableciendo…"
       onSubmit={(fd) => start(async () => {
         const p = String(fd.get("password") ?? "");
         if (p !== String(fd.get("confirm") ?? "")) return setError("Las contraseñas no coinciden.");
         const r = await resetPasswordAction(user.id, p);
-        if (r.ok) onDone(`Contraseña de ${user.name} restablecida. Se cerraron sus sesiones abiertas.`); else setError(r.message);
+        if (r.ok) onDone(`Contraseña de ${user.name} restablecida`, "Se cerraron sus sesiones abiertas"); else setError(r.message);
       })}>
       <div className="flex items-center gap-3 rounded-xl bg-surface-2 px-3 py-2.5">
         <Avatar id={user.id} name={user.name} />

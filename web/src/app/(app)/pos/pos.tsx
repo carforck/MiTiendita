@@ -6,6 +6,7 @@ import { Check, Keyboard, Minus, Plus, ScanBarcode, Search, ShoppingCart, Tablet
 import { Clock } from "@/components/clock";
 import { Keypad } from "@/components/keypad";
 import { CameraScanner, beep, useScannerGun } from "@/components/barcode";
+import { notifyShift, ShiftBar, ShiftStrip } from "@/components/shift-bar";
 import { CustomerQuickCreate } from "@/app/(app)/clientes/quick-create";
 import { setTabletMode, useTabletMode } from "@/components/tablet-mode";
 import { Lottie } from "@/components/lottie";
@@ -16,6 +17,7 @@ import { IconTile } from "@/components/icons";
 import { formatMoney, formatTyping, toCents } from "@/domain/money";
 import { codeIncludes, normalizeCode, sameCode } from "@/domain/products";
 import { MoneyInput } from "@/components/money-input";
+import { toast } from "@/components/toast";
 import { ReceiptDialog, type ReceiptCustomer, type ReceiptData } from "@/components/receipt";
 
 type Product = { id: number; code: string; name: string; icon: string | null; price: number; stock: number; minStock: number; categoryId: number; imageUrl: string | null };
@@ -25,10 +27,11 @@ type Receipt = ReceiptData & { buyer: ReceiptCustomer };
 type Customer = { id: number; name: string; docId: string | null; phone: string | null };
 
 const STORE_KEY = "mt-pos-cart";
-function loadCart(): { lines: Line[]; checkoutId: string; customerId: number | null } {
+/** El carrito guardado es de quien lo armó: otro cajero que entre en el mismo equipo empieza vacío. */
+function loadCart(owner: string): { lines: Line[]; checkoutId: string; customerId: number | null } {
   try {
     const saved = JSON.parse(localStorage.getItem(STORE_KEY) ?? "null");
-    if (saved?.checkoutId) return { lines: saved.lines ?? [], checkoutId: saved.checkoutId, customerId: saved.customerId ?? null };
+    if (saved?.checkoutId && saved.owner === owner) return { lines: saved.lines ?? [], checkoutId: saved.checkoutId, customerId: saved.customerId ?? null };
   } catch {}
   return { lines: [], checkoutId: uuid(), customerId: null };
 }
@@ -50,14 +53,13 @@ export function Pos(props: {
   const [query, setQuery] = useState("");
   const [cat, setCat] = useState<number | null>(null);
   // El carrito y su checkoutId sobreviven a una recarga: reenviar el cobro no duplica la venta (R16)
-  const [saved] = useState(loadCart);
+  const [saved] = useState(() => loadCart(props.cashier));
   const [lines, setLines] = useState<Line[]>(saved.lines);
   const [checkoutId, setCheckoutId] = useState<string>(saved.checkoutId);
   const [customerId, setCustomerId] = useState<number | null>(saved.customerId);
   const [paying, setPaying] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
-  const [flash, setFlash] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const [sel, setSel] = useState(-1); // producto resaltado con las flechas
@@ -67,9 +69,9 @@ export function Pos(props: {
 
   useEffect(() => {
     if (!checkoutId) return;
-    const next = JSON.stringify({ lines, checkoutId, customerId });
+    const next = JSON.stringify({ owner: props.cashier, lines, checkoutId, customerId });
     if (localStorage.getItem(STORE_KEY) !== next) localStorage.setItem(STORE_KEY, next);
-  }, [lines, checkoutId, customerId]);
+  }, [lines, checkoutId, customerId, props.cashier]);
 
   // Otra pestaña o vista (p. ej. Responsively) cambió el carrito: adoptarlo en vez de pisarlo con uno viejo
   useEffect(() => {
@@ -77,51 +79,56 @@ export function Pos(props: {
       if (e.key !== STORE_KEY) return;
       try {
         const s = JSON.parse(e.newValue ?? "null");
-        if (!s?.checkoutId) return;
+        if (!s?.checkoutId || s.owner !== props.cashier) return;
         setLines(s.lines ?? []); setCheckoutId(s.checkoutId); setCustomerId(s.customerId ?? null);
       } catch {}
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
-  }, []);
+  }, [props.cashier]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "F1") { e.preventDefault(); setHelp((h) => !h); }
       if (e.key === "F2") { e.preventDefault(); searchRef.current?.focus(); searchRef.current?.select(); }
       if (e.key === "F4") { e.preventDefault(); document.getElementById("pos-customer")?.focus(); }
-      if (e.key === "F9" && !paying && lines.length && props.cashOpen) { e.preventDefault(); setPaying(true); }
+      if (e.key === "F9" && !paying && lines.length) { e.preventDefault(); if (props.cashOpen) setPaying(true); else warnCashClosed(); }
       if (e.key === "Escape") { setPaying(false); setHelp(false); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [lines.length, props.cashOpen, paying]);
 
+  // Cobrar con la caja cerrada: explicar qué hacer en vez de un botón muerto
+  const requestPay = () => {
+    if (props.cashOpen) setPaying(true);
+    else warnCashClosed();
+  };
   const inCart = (id: number) => lines.find((l) => l.productId === id)?.quantity ?? 0;
   const add = (p: Product, qty = 1) => {
-    if (inCart(p.id) + qty > p.stock) return toast(`Sin stock suficiente de ${p.name}`);
+    if (inCart(p.id) + qty > p.stock) return notify(`Sin stock suficiente de ${p.name}`, "warn", p.stock ? `Solo hay ${p.stock} en inventario.` : undefined);
+    notify(`Agregado: ${qty > 1 ? `${qty} × ` : ""}${p.name}`, "success", `${inCart(p.id) + qty} en la venta`);
     setLines((ls) => (ls.some((l) => l.productId === p.id) ? ls.map((l) => (l.productId === p.id ? { ...l, quantity: l.quantity + qty } : l)) : [...ls, { productId: p.id, quantity: qty }]));
     setLineSel(p.id);
   };
   const setQty = (id: number, q: number) => {
     const p = byId.get(id)!;
-    if (q > p.stock) return toast(`Solo hay ${p.stock} de ${p.name}`);
+    if (q > p.stock) return notify(`Solo hay ${p.stock} de ${p.name}`, "warn");
     setLines((ls) => (q <= 0 ? ls.filter((l) => l.productId !== id) : ls.map((l) => (l.productId === id ? { ...l, quantity: q } : l))));
   };
-  function toast(m: string) {
-    setFlash(m);
-    setTimeout(() => setFlash(null), 2200);
+  // Avisos rápidos del carrito: uno a la vez (el nuevo reemplaza al anterior) para no tapar la pantalla
+  function notify(m: string, tone: "success" | "warn" | "error", detail?: string) {
+    toast[tone](m, { id: POS_TOAST.cart, detail, duration: tone === "success" ? 1800 : 3500 });
   }
   const [scanning, setScanning] = useState(false);
   // Código leído por pistola, cámara o Enter en el buscador
   const onCode = (raw: string, qty = 1) => {
     const code = raw.trim();
     const p = products.find((x) => sameCode(x.code, code));
-    if (!p) { beep(false); toast(`Código ${code} no registrado`); return; }
-    if (inCart(p.id) + qty > p.stock) { beep(false); toast(`Sin stock suficiente de ${p.name}`); return; }
+    if (!p) { beep(false); notify(`Código ${code} no registrado`, "error", "Revisa el código o crea el producto en Productos."); return; }
+    if (inCart(p.id) + qty > p.stock) { beep(false); notify(`Sin stock suficiente de ${p.name}`, "warn"); return; }
     beep();
     add(p, qty);
-    toast(`Agregado: ${qty > 1 ? `${qty} × ` : ""}${p.name}`);
   };
   useScannerGun(onCode, !paying && !receipt);
 
@@ -203,6 +210,7 @@ export function Pos(props: {
   };
 
   const done = (r: Receipt) => {
+    notifyShift();
     setReceipt(r);
     setPaying(false);
     setLines([]);
@@ -214,7 +222,7 @@ export function Pos(props: {
     <CartPanel
       lines={lines} byId={byId} total={total} count={count} setQty={setQty}
       customers={props.customers} customerId={customerId} setCustomerId={setCustomerId}
-      onPay={() => setPaying(true)} cashOpen={props.cashOpen} onClear={() => setLines([])} look={look} tablet={tablet} activeLine={activeLine} onSelectLine={setLineSel}
+      onPay={requestPay} cashOpen={props.cashOpen} onClear={() => setLines([])} look={look} tablet={tablet} activeLine={activeLine} onSelectLine={setLineSel}
     />
   );
 
@@ -224,25 +232,27 @@ export function Pos(props: {
         <header className="sticky top-0 z-10 space-y-3 border-b border-line bg-glass px-4 pb-3 pt-4 backdrop-blur-xl md:px-6 md:pt-6">
           {!props.cashOpen && (
             <div className="flex items-center justify-between gap-3 rounded-xl bg-warn/12 px-4 py-2.5 text-sm text-warn">
-              <span>Tu caja está cerrada. Ábrela para poder cobrar.</span>
+              <span id="pos-cash-closed">Tu caja está cerrada. Ábrela para poder cobrar.</span>
               <Link href="/caja" className="font-semibold underline-offset-2 hover:underline">Abrir caja</Link>
             </div>
           )}
           <div className="flex items-start justify-between gap-3">
-            <div>
+            <div className="min-w-0 flex-1">
               <div className="text-[13px] text-ink-2">Hola, {props.cashier.split(" ")[0]} 👋</div>
               <h1 className={clsx("font-semibold tracking-tight", tablet ? "text-[26px]" : "text-[22px]")}>¿Qué llevamos hoy?</h1>
-              <Clock variant="compact" className="mt-0.5 block sm:hidden" />
+              <div className="mt-1.5"><ShiftBar /></div>
+              <Clock variant="compact" className="mt-0.5 block sm:hidden lg:block 2xl:hidden" />
             </div>
-            <div className="flex items-center gap-3">
-              <Clock variant="hero" className="hidden md:block" />
+            <div className="flex shrink-0 items-center gap-3">
+              {/* Con el carrito al lado (lg) no cabe el reloj grande hasta xl; la hora va en la etiqueta compacta */}
+              <Clock variant="hero" className="hidden md:block lg:hidden 2xl:block" />
               <button
                 onClick={() => setTabletMode(!tablet)}
                 aria-pressed={tablet}
                 title="Modo tablet: botones grandes y teclado numérico en pantalla"
                 className={clsx("flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[13px] font-medium transition", tablet ? "border-accent bg-accent text-white" : "border-line bg-surface text-ink-2 hover:text-ink")}
               >
-                <Tablet className="size-4" /> <span className="hidden lg:inline">Modo tablet</span>
+                <Tablet className="size-4" /> <span className="hidden 2xl:inline">Modo tablet</span>
               </button>
             </div>
           </div>
@@ -302,6 +312,7 @@ export function Pos(props: {
           })}
           {filtered.length === 0 && <p className="col-span-full py-12 text-center text-sm text-ink-2">Sin resultados para “{query}”.</p>}
         </div>
+        <ShiftStrip />
       </section>
 
       {/* Carrito: panel fijo en escritorio, hoja inferior en móvil */}
@@ -321,7 +332,12 @@ export function Pos(props: {
           total={total} methods={methods} canDiscount={props.canDiscount} tablet={tablet}
           onClose={() => setPaying(false)}
           onPay={async (payments, orderDiscount) => {
-            const r = await checkoutAction({ checkoutId, items: lines, payments, orderDiscount, customerId });
+            const r = await toast.promise(checkoutAction({ checkoutId, items: lines, payments, orderDiscount, customerId }), {
+              loading: "Cobrando…", loadingDetail: `Registrando la venta de ${formatMoney(total - orderDiscount)}`,
+              success: (d) => ({ message: `Venta #${d.saleId} registrada`, detail: d.change > 0 ? `Vuelto ${formatMoney(d.change)}` : `Total ${formatMoney(d.total)} · sin vuelto`, duration: 6000 }),
+              // El error se muestra dentro del cobro, junto al botón
+              error: () => null,
+            });
             if (!r.ok) return r.message;
             const buyer = props.customers.find((c) => c.id === customerId) ?? null;
             done({
@@ -343,10 +359,13 @@ export function Pos(props: {
         // No registrado: el código queda escrito en el buscador para verlo, corregirlo o buscarlo
         if (!products.some((p) => sameCode(p.code, c))) { setQuery(c); setSel(-1); searchRef.current?.focus(); }
       }} />}
-      {flash && <div role="status" className="fixed left-1/2 top-6 z-50 -translate-x-1/2 rounded-full bg-ink px-4 py-2 text-sm text-bg shadow-lg">{flash}</div>}
     </div>
   );
 }
+
+/** Ids fijos para que cada aviso del POS reemplace al anterior del mismo tipo. */
+const POS_TOAST = { cart: -101, cash: -102 };
+const warnCashClosed = () => toast.warn("Tu caja está cerrada", { detail: "Ábrela en Caja para poder cobrar esta venta.", id: POS_TOAST.cash });
 
 function Chip({ active, ...p }: React.ComponentProps<"button"> & { active: boolean }) {
   return <button aria-pressed={active} className={clsx("flex h-9 shrink-0 items-center gap-2 rounded-full border pl-1.5 pr-3.5 text-[13px] font-medium transition", active ? "border-ink bg-ink text-white" : "border-line bg-surface text-ink hover:border-ink-3")} {...p} />;
@@ -413,7 +432,7 @@ function CartPanel(p: {
           <span className="text-ink-2">Total · {p.count} art.</span>
           <span className="tabular text-3xl font-semibold tracking-tight">{formatMoney(p.total)}</span>
         </div>
-        <Button size="lg" className={clsx("w-full", p.tablet && "h-16 rounded-2xl text-lg")} disabled={!p.lines.length || !p.cashOpen} onClick={p.onPay}>
+        <Button size="lg" className={clsx("w-full", p.tablet && "h-16 rounded-2xl text-lg")} disabled={!p.lines.length} onClick={p.onPay} aria-describedby={p.cashOpen ? undefined : "pos-cash-closed"}>
           Cobrar <kbd className="rounded bg-white/20 px-1.5 text-xs font-normal">F9</kbd>
         </Button>
       </div>
@@ -441,7 +460,11 @@ function PayDialog({ total, methods, canDiscount, tablet, onClose, onPay }: {
   const paid = Object.values(amounts).reduce((s, v) => s + (toCents(v || "0") ?? 0), 0);
   const change = Math.max(paid - due, 0);
   const missing = Math.max(due - paid, 0);
-  const set = (id: number, v: string) => setAmounts((a) => ({ ...a, [id]: formatTyping(v, 0) }));
+  // Solo el efectivo da vuelto: datáfono y transferencia no pueden pasarse del total
+  const nonCash = Object.entries(amounts).reduce((s, [id, v]) => (methods.find((m) => m.id === Number(id))?.kind === "cash" ? s : s + (toCents(v || "0") ?? 0)), 0);
+  const overNonCash = nonCash > due;
+  const ready = missing === 0 && !overNonCash;
+  const set = (id: number, v: string) => { setError(null); setAmounts((a) => ({ ...a, [id]: formatTyping(v, 0) })); };
   const quick = [...new Set([due, ...[1000, 2000, 5000, 10000, 20000, 50000, 100000].map((b) => Math.ceil(due / (b * 100)) * b * 100)])].filter((v) => v >= due).sort((a, b) => a - b).slice(0, 4);
 
   function submit() {
@@ -458,7 +481,7 @@ function PayDialog({ total, methods, canDiscount, tablet, onClose, onPay }: {
   }
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "F9") { e.preventDefault(); if (missing === 0 && !pending) submit(); } };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "F9") { e.preventDefault(); if (ready && !pending) submit(); } };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
@@ -493,7 +516,7 @@ function PayDialog({ total, methods, canDiscount, tablet, onClose, onPay }: {
                     e.preventDefault();
                     // Campo vacío: completa lo que falta con este método. Si ya cuadra: confirma.
                     if (!amounts[m.id] && missing > 0) set(m.id, String(Math.round(missing / 100)));
-                    else if (missing === 0 && !pending) submit();
+                    else if (ready && !pending) submit();
                   }
                 }}
               />
@@ -539,13 +562,14 @@ function PayDialog({ total, methods, canDiscount, tablet, onClose, onPay }: {
         <div className="mt-5 grid grid-cols-2 gap-3 text-center">
           <div className="rounded-xl bg-surface-2 p-3"><div className="text-xs text-ink-2">Recibido</div><div className="tabular text-lg font-semibold">{formatMoney(paid)}</div></div>
           <div className={clsx("rounded-xl p-3", missing ? "bg-danger/10" : "bg-ok/12")}>
-            <div className="text-xs text-ink-2">{missing ? "Falta" : "Vuelto"}</div>
+            <div className="text-xs text-ink-2">{missing ? "Falta" : overNonCash ? "Sobra" : "Vuelto"}</div>
             <div className={clsx("tabular text-lg font-semibold", missing ? "text-danger" : "text-ok")}>{formatMoney(missing || change)}</div>
           </div>
         </div>
+        {overNonCash && <p role="alert" className="mt-3 text-center text-sm text-danger">Datáfono y transferencia no pueden pasar del total: el vuelto solo sale del efectivo.</p>}
         {error && <p role="alert" className="mt-3 text-center text-sm text-danger">{error}</p>}
-        <Button size="lg" className={clsx("mt-5 w-full", tablet && "h-16 rounded-2xl text-lg")} disabled={pending || missing > 0} onClick={submit}>
-          {pending ? "Registrando…" : <><Check className="size-5" /> Confirmar cobro</>}
+        <Button size="lg" className={clsx("mt-5 w-full", tablet && "h-16 rounded-2xl text-lg")} disabled={!ready} pending={pending} pendingText="Cobrando…" onClick={submit}>
+          <Check className="size-5" /> Confirmar cobro
         </Button>
       </div>
     </div>

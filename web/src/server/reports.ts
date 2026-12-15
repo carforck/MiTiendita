@@ -172,7 +172,7 @@ export async function dashboardRange(userId: number | null, range: Range) {
   };
 }
 
-async function lowStockAndCash() {
+export async function lowStockAndCash() {
   const [lowStock, openCash] = await Promise.all([
     rows<{ id: number; image_at: string | null; name: string; stock: number; min_stock: number; icon: string; color: string }>(sql`
       select p.id, p.image_at, p.name, p.stock, p.min_stock, coalesce(p.icon, c.icon) as icon, c.color
@@ -184,4 +184,10 @@ async function lowStockAndCash() {
     lowStock: lowStock.map((r) => ({ id: r.id, name: r.name, image: productImageUrl(r.id, r.image_at), icon: r.icon, color: r.color, stock: n(r.stock), minStock: n(r.min_stock) })),
     openCash: openCash.map((r) => ({ id: r.id, name: r.name, openedAt: new Date(r.opened_at) })),
   };
+}
+
+/** Cuántos productos activos están en o bajo su mínimo (la lista de alertas se corta en 8). */
+export async function lowStockCount(): Promise<number> {
+  const [r] = await rows<{ n: number }>(sql`select count(*)::int as n from products where active and stock <= min_stock`);
+  return n(r?.n);
 }

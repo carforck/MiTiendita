@@ -18,7 +18,7 @@ import { ChevronLeft, ChevronRight, Hand, X } from "lucide-react";
 /* ───────────── Nombres de las pantallas ───────────── */
 
 const LABELS: Record<string, string> = {
-  "/": "Resumen", "/pos": "Vender", "/caja": "Caja", "/ventas": "Ventas", "/clientes": "Clientes", "/gastos": "Gastos", "/perfil": "Mi perfil",
+  "/": "Inicio", "/pos": "Vender", "/caja": "Caja", "/ventas": "Ventas", "/clientes": "Clientes", "/gastos": "Gastos", "/perfil": "Mi perfil",
   "/productos": "Productos", "/productos/nuevo": "Nuevo producto", "/productos/categorias": "Categorías",
   "/compras": "Compras", "/compras/nueva": "Nueva compra", "/compras/proveedores": "Proveedores",
   "/inventario": "Kardex", "/auditoria": "Auditoría", "/usuarios": "Usuarios", "/metodos-pago": "Métodos de pago",
@@ -130,11 +130,11 @@ export function MobileTopBar({ nav, right }: { nav: HistoryNav; right?: React.Re
       <div className="relative flex h-12 items-center gap-1 px-1.5">
         <button type="button" onClick={nav.back} disabled={!nav.canBack}
           aria-label={nav.canBack ? `Atrás, a ${nav.backLabel ?? "la página anterior"}` : "Atrás (no disponible)"}
-          className="z-10 flex h-10 max-w-[38%] items-center rounded-xl pr-2 text-[15px] text-accent active:bg-accent-soft disabled:text-ink-3">
+          className="z-10 flex h-10 max-w-[32%] items-center rounded-xl pr-2 text-[15px] text-accent active:bg-accent-soft disabled:text-ink-3">
           <ChevronLeft className="size-6 shrink-0" strokeWidth={2.2} />
           {nav.canBack && <span className="truncate">{nav.backLabel}</span>}
         </button>
-        <div className="pointer-events-none absolute inset-x-[30%] truncate text-center text-[15px] font-semibold">{nav.current ?? "MiTiendita"}</div>
+        <div className="pointer-events-none absolute inset-x-[32%] truncate text-center text-[15px] font-semibold">{nav.current ?? "MiTiendita"}</div>
         <div className="z-10 ml-auto flex items-center gap-1">
           {right}
           <button type="button" onClick={nav.forward} disabled={!nav.canForward}

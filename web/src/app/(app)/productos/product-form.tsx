@@ -8,6 +8,7 @@ import { IconTile } from "@/components/icons";
 import { formatMoney, toCents } from "@/domain/money";
 import { cleanCode, marginPct, priceWarnings, sameCode, TAX_RATES, taxIncluded } from "@/domain/products";
 import { IconPicker } from "./pickers";
+import { toast } from "@/components/toast";
 import { createProductAction, lookupCodeAction, removeProductImageAction, updateProductAction, uploadProductImageAction } from "./actions";
 import Link from "next/link";
 import { PhotoField } from "./photo-field";
@@ -70,24 +71,48 @@ export function ProductForm({ product, categories, canPrice, canAdjust }: {
       ...(canPrice ? { price, cost, taxRate } : {}),
       ...(isNew && canAdjust ? { initialStock: Number(initialStock || 0) } : {}),
     };
+    // Pasos visibles: guardar los datos y, si hay foto nueva, subirla
+    const steps = photo ? 2 : 1;
+    const step = (n: number, what: string) => (steps > 1 ? `Paso ${n} de ${steps} · ${what}` : undefined);
+    const tid = toast.loading(isNew ? "Creando producto…" : "Guardando cambios…", { detail: step(1, "Guardando los datos") });
+    try {
     const r = isNew ? await createProductAction(payload) : await updateProductAction(product.id, payload);
     if (!r.ok) {
-      setErrors((r.data?.fields as Record<string, string>) ?? {});
+      const fields = (r.data?.fields as Record<string, string>) ?? {};
+      setErrors(fields);
       setMessage({ tone: "error", text: r.message });
+      // Los errores por campo ya se ven en el formulario: el aviso solo resume
+      toast.update(tid, { tone: "error", message: Object.keys(fields).length ? "Revisa los campos marcados" : r.message, detail: Object.keys(fields).length ? r.message : undefined });
       return;
     }
     setErrors({});
     const id = isNew ? r.data.id : product.id;
     if (photo) {
+      toast.update(tid, { message: isNew ? "Creando producto…" : "Guardando cambios…", detail: step(2, "Subiendo la foto") });
       const fd = new FormData();
       fd.set("photo", photo, "foto.jpg");
       const up = await uploadProductImageAction(id, fd);
-      if (!up.ok) { setMessage({ tone: "error", text: `Producto guardado, pero la foto no: ${up.message}` }); if (isNew) router.push(`/productos/${id}`); return; }
+      if (!up.ok) {
+        setMessage({ tone: "error", text: `Producto guardado, pero la foto no: ${up.message}` });
+        toast.update(tid, { tone: "warn", message: "Producto guardado, pero la foto no", detail: up.message });
+        if (isNew) router.push(`/productos/${id}`);
+        return;
+      }
       setImageUrl(up.data.imageUrl);
       setPhoto(null);
     }
+    const unchanged = "changed" in r.data && !r.data.changed && !photo;
+    // Cambio de precio: decirlo explícito (queda en el historial de precios)
+    const newPrice = canPrice ? toCents(price) : null;
+    const priceMsg = !isNew && newPrice !== null && newPrice !== product.price ? `Precio: ${formatMoney(product.price)} → ${formatMoney(newPrice)}` : undefined;
+    if (unchanged) toast.update(tid, { tone: "info", message: "No había cambios por guardar" });
+    else toast.update(tid, { tone: "success", message: isNew ? `Producto creado: ${name.trim()}` : "Cambios guardados", detail: priceMsg ?? (photo ? "Con foto nueva" : isNew ? "Ya aparece en Productos" : name.trim()) });
     if (isNew) router.push(`/productos/${id}`);
-    else setMessage({ tone: "ok", text: "changed" in r.data && !r.data.changed ? "No había cambios por guardar." : "Cambios guardados." });
+    else setMessage({ tone: "ok", text: unchanged ? "No había cambios por guardar." : priceMsg ? `Cambios guardados. ${priceMsg}.` : "Cambios guardados." });
+    } catch (e) {
+      toast.update(tid, { tone: "error", message: "No se pudo guardar", detail: "Revisa la conexión e intenta de nuevo." });
+      throw e;
+    }
   });
 
   const err = (k: string) => errors[k] && <p id={`err-${k}`} className="mt-1 text-xs text-danger">{errors[k]}</p>;
@@ -146,7 +171,7 @@ export function ProductForm({ product, categories, canPrice, canAdjust }: {
             <span className="mb-1.5 block text-[13px] font-medium text-ink-2">Foto de referencia</span>
             <PhotoField
               current={imageUrl} pending={photo} onPick={setPhoto} look={look}
-              onRemove={product ? () => start(async () => { const r = await removeProductImageAction(product.id); if (r.ok) setImageUrl(null); else setMessage({ tone: "error", text: r.message }); }) : undefined}
+              onRemove={product ? () => start(async () => { const r = await toast.promise(removeProductImageAction(product.id), { loading: "Quitando la foto…", success: "Foto quitada" }); if (r.ok) setImageUrl(null); }) : undefined}
             />
           </div>
           <div>
@@ -264,7 +289,7 @@ export function ProductForm({ product, categories, canPrice, canAdjust }: {
           </p>
         )}
         <div className="fixed inset-x-0 bottom-16 z-20 border-t border-line bg-glass p-3 backdrop-blur-xl md:bottom-0 md:left-[var(--sb-w)] lg:static lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none">
-          <Button size="lg" className="w-full" disabled={pending}>{pending ? "Guardando…" : isNew ? "Crear producto" : "Guardar cambios"}</Button>
+          <Button size="lg" className="w-full" pending={pending} pendingText={isNew ? "Creando…" : "Guardando…"}>{isNew ? "Crear producto" : "Guardar cambios"}</Button>
         </div>
       </div>
     </form>

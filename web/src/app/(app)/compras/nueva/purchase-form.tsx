@@ -10,6 +10,7 @@ import { INVOICE_MIN_LEN, PURCHASE_MAX_QTY, buildPurchase, normalizeInvoiceRef, 
 import { codeIncludes } from "@/domain/products";
 import { createPurchaseAction } from "../actions";
 import { Sheet } from "@/components/sheet";
+import { toast } from "@/components/toast";
 import { SupplierDialog, type SupplierRow } from "../supplier-form";
 
 export interface ProductOption { id: number; code: string; name: string; cost: number; stock: number; icon: string; color: string; category: string }
@@ -68,7 +69,14 @@ export function PurchaseForm({ suppliers: initialSuppliers, products }: { suppli
     setServerError(null);
     if (!canSubmit || !preview?.ok) return;
     start(async () => {
-      const r = await createPurchaseAction({ supplierId: Number(supplierId), invoiceRef: invoice, lines: preview.lines.map(({ productId, quantity, unitCost }) => ({ productId, quantity, unitCost })) });
+      const total = preview.total;
+      const n = preview.lines.reduce((s, l) => s + l.quantity, 0);
+      // El error se queda en el resumen, junto al botón
+      const r = await toast.promise(createPurchaseAction({ supplierId: Number(supplierId), invoiceRef: invoice, lines: preview.lines.map(({ productId, quantity, unitCost }) => ({ productId, quantity, unitCost })) }), {
+        loading: "Registrando compra…", loadingDetail: `Sumando ${n.toLocaleString("es-CO")} unidades al inventario`,
+        success: (d) => ({ message: `Compra #${d.purchaseId} registrada`, detail: `${formatMoney(total)} · inventario actualizado`, duration: 6000 }),
+        error: () => null,
+      });
       if (!r.ok) return setServerError(r.message);
       router.push(`/compras/${r.data.purchaseId}`);
     });
@@ -196,7 +204,7 @@ export function PurchaseForm({ suppliers: initialSuppliers, products }: { suppli
           <div className="flex justify-between gap-3 border-t border-line pt-3 text-lg font-semibold"><dt>Total</dt><dd>{formatMoney(preview?.ok ? preview.total : partialTotal)}</dd></div>
         </dl>
         {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
-        <Button size="lg" className="mt-4 w-full" onClick={submit} disabled={pending} aria-disabled={!canSubmit}>{pending ? "Registrando…" : "Registrar compra"}</Button>
+        <Button size="lg" className="mt-4 w-full" onClick={submit} pending={pending} pendingText="Registrando compra…" aria-disabled={!canSubmit}>Registrar compra</Button>
         <p className="mt-3 flex gap-2 text-xs text-ink-2"><Lock className="mt-0.5 size-3.5 shrink-0" />Una vez registrada, la compra no se puede editar ni borrar. Los errores se corrigen con un ajuste de stock en Productos.</p>
       </Card>
 

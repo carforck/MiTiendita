@@ -80,7 +80,7 @@ export function ProductList({ products, categories, canAdjust }: { products: Lis
         ) : (
           <>
             {/* Escritorio: tabla */}
-            <table className="tabular hidden w-full text-sm md:table">
+            <table className="tabular hidden w-full text-sm lg:table">
               <thead className="text-left text-xs text-ink-2"><tr className="border-b border-line">
                 <th className="px-5 py-3 font-medium">Producto</th><th className="px-3 py-3 font-medium">Código</th>
                 <th className="px-3 py-3 text-right font-medium">Precio</th><th className="px-3 py-3 text-right font-medium">Costo</th>
@@ -104,8 +104,8 @@ export function ProductList({ products, categories, canAdjust }: { products: Lis
                       <td className="px-3 py-2.5 text-ink-2">{p.code}</td>
                       <td className="px-3 py-2.5 text-right font-medium">{p.price ? formatMoney(p.price) : <Badge tone="warn">Sin precio</Badge>}</td>
                       <td className="px-3 py-2.5 text-right text-ink-2">{formatMoney(p.cost)}</td>
-                      <td className={clsx("px-3 py-2.5 text-right", m !== null && m < 0 ? "text-danger" : "text-ink-2")}>{m === null ? "—" : `${Math.round(m)} %`}</td>
-                      <td className="px-3 py-2.5 text-right text-ink-2">{p.taxRate ? `${p.taxRate} %` : "—"}</td>
+                      <td className={clsx("whitespace-nowrap px-3 py-2.5 text-right", m !== null && m < 0 ? "text-danger" : "text-ink-2")}>{m === null ? "—" : `${Math.round(m)} %`}</td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-right text-ink-2">{p.taxRate ? `${p.taxRate} %` : "—"}</td>
                       <td className="px-3 py-2.5 text-right"><StockBadge p={p} /></td>
                       <td className="px-4 py-2.5">
                         <div className="flex items-center justify-end gap-0.5">
@@ -120,7 +120,7 @@ export function ProductList({ products, categories, canAdjust }: { products: Lis
             </table>
 
             {/* Móvil: lista */}
-            <ul className="divide-y divide-line md:hidden">
+            <ul className="divide-y divide-line lg:hidden">
               {filtered.map((p) => (
                 <li key={p.id} className="flex items-center gap-1 pr-2">
                   <Link href={`/productos/${p.id}`} className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4" aria-label={`Editar ${p.name}`}>

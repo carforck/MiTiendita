@@ -3,6 +3,8 @@ import { authDisabled, requirePage } from "@/server/auth";
 import { Nav } from "@/components/nav";
 import { can } from "@/domain/permissions";
 import { pendingExpenseCount } from "@/server/expenses";
+import { Toaster } from "@/components/toast";
+import { NavProgress } from "@/components/nav-progress";
 
 async function UserNav() {
   const user = await requirePage();
@@ -19,6 +21,9 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
         <UserNav />
       </Suspense>
       {/* Móvil: barra superior (atrás/adelante) y pestañas abajo; desde md, barra lateral */}
+      {/* Avisos de cada proceso y barra de carga al cambiar de página */}
+      <NavProgress />
+      <Toaster />
       <main className="pb-24 pt-[var(--app-top)] md:pb-0 md:pl-[var(--sb-w)] md:transition-[padding] md:duration-200">{children}</main>
     </div>
   );

@@ -12,7 +12,7 @@ export async function listMethods() {
   return db
     .select({
       id: m.id, name: m.name, kind: m.kind, icon: m.icon, active: m.active, channels: m.channels, asksReference: m.asksReference,
-      payments: sql<number>`(select count(*) from ${schema.salePayments} where ${schema.salePayments.methodId} = ${m.id})`.mapWith(Number),
+      payments: sql<number>`(select count(*) from sale_payments sp where sp.method_id = "payment_methods"."id")`.mapWith(Number),
     })
     .from(m)
     .orderBy(asc(m.id));

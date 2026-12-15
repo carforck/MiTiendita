@@ -37,7 +37,7 @@ export default async function KardexPage() {
                 <td className="px-3 py-2.5 text-right text-ink-2">{m.before}</td>
                 <td className={`px-3 py-2.5 text-right font-medium ${m.delta > 0 ? "text-ok" : "text-danger"}`}>{m.delta > 0 ? "+" : ""}{m.delta}</td>
                 <td className="px-3 py-2.5 text-right">{m.after}</td>
-                <td className="px-5 py-2.5 text-ink-2">{user ?? "—"}{m.refType ? ` · ${({ sale: "venta", return: "devolución", purchase: "compra" } as Record<string, string>)[m.refType] ?? m.refType} #${m.refId}` : ""}{m.reason ? ` · ${m.reason}` : ""}</td>
+                <td className="min-w-60 px-5 py-2.5 text-ink-2">{user ?? "—"}{m.refType ? ` · ${({ sale: "venta", return: "devolución", purchase: "compra" } as Record<string, string>)[m.refType] ?? m.refType} #${m.refId}` : ""}{m.reason ? ` · ${m.reason}` : ""}</td>
               </tr>
             ))}
           </tbody>

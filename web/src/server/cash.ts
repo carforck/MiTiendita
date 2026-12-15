@@ -16,6 +16,17 @@ export async function openSessionOf(userId: number, tx: Tx | typeof db = db) {
   return s ?? null;
 }
 
+/**
+ * Bloquea la fila del turno hasta el fin de la transacción y confirma que siga abierto.
+ * Todo movimiento de efectivo pasa por aquí: así un cierre simultáneo no deja movimientos fuera del arqueo
+ * ni dos cierres del mismo turno.
+ */
+export async function lockOpenSession(tx: Tx, sessionId: number) {
+  const [s] = await tx.select().from(schema.cashSessions).where(eq(schema.cashSessions.id, sessionId)).for("update");
+  if (!s || s.closedAt) throw new BizError("cash_closed", "Esa caja acaba de cerrarse. Abre la caja de nuevo para continuar.");
+  return s;
+}
+
 export async function sessionMoves(sessionId: number, tx: Tx | typeof db = db) {
   return tx.select().from(schema.cashMoves).where(eq(schema.cashMoves.sessionId, sessionId)).orderBy(asc(schema.cashMoves.id));
 }
@@ -35,12 +46,13 @@ export async function openCash(user: SessionUser, opening: Cents, fund: Cents = 
 }
 
 export async function cashInOut(user: SessionUser, type: "cash_in" | "cash_out", amount: Cents, note: string) {
+  if (type !== "cash_in" && type !== "cash_out") throw new BizError("invalid", "Tipo de movimiento no válido.");
   if (!Number.isInteger(amount) || amount <= 0) throw new BizError("invalid", "El monto debe ser mayor a cero.");
   if (note.trim().length < 3) throw new BizError("invalid", "Escribe el motivo del movimiento.");
   return db.transaction(async (tx) => {
     const s = await openSessionOf(user.id, tx);
     if (!s) throw new BizError("no_cash", "Abre la caja primero.");
-    await tx.select().from(schema.cashSessions).where(eq(schema.cashSessions.id, s.id)).for("update");
+    await lockOpenSession(tx, s.id);
     if (type === "cash_out") {
       const exp = expectedCash(await sessionMoves(s.id, tx));
       if (amount > exp) throw new BizError("insufficient", `No hay suficiente efectivo en el cajón para ese retiro (hay ${formatMoney(exp)}).`);
@@ -59,7 +71,7 @@ export async function closeCash(user: SessionUser, counted: Cents, notes: string
   return db.transaction(async (tx) => {
     const s = await openSessionOf(user.id, tx);
     if (!s) throw new BizError("no_cash", "No tienes caja abierta.");
-    await tx.select().from(schema.cashSessions).where(eq(schema.cashSessions.id, s.id)).for("update");
+    await lockOpenSession(tx, s.id); // si otro envío ya la cerró, falla aquí en vez de pisar el cierre
     const moves = await sessionMoves(s.id, tx);
     const hasFund = s.fundOpening > 0 || moves.some((m) => m.pocket === "fund");
     if (hasFund && (fundCounted === undefined || fundCounted === null || !Number.isInteger(fundCounted) || fundCounted < 0)) {

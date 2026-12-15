@@ -38,7 +38,7 @@ export default async function ClientesPage({ searchParams }: PageProps<"/cliente
       ) : (
         <>
           {/* Móvil: lista tipo iOS */}
-          <Card className="overflow-hidden md:hidden">
+          <Card className="overflow-hidden lg:hidden">
             <ul className="divide-y divide-line">
               {rows.map((c) => (
                 <li key={c.id}>
@@ -60,7 +60,7 @@ export default async function ClientesPage({ searchParams }: PageProps<"/cliente
           </Card>
 
           {/* Escritorio: tabla */}
-          <Card className="hidden overflow-x-auto md:block">
+          <Card className="hidden overflow-x-auto lg:block">
             <table className="tabular w-full text-sm">
               <caption className="sr-only">Clientes</caption>
               <thead className="text-left text-xs text-ink-2">

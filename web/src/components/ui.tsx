@@ -1,5 +1,6 @@
 import clsx from "clsx";
 import type { ComponentProps, ReactNode } from "react";
+import { Loader2 } from "lucide-react";
 
 export function Card({ className, ...p }: ComponentProps<"div">) {
   return <div className={clsx("rounded-[var(--radius-card)] border border-line bg-surface shadow-card", className)} {...p} />;
@@ -12,19 +13,29 @@ const variants: Record<Variant, string> = {
   ghost: "text-ink-2 hover:bg-line/50 hover:text-ink",
   danger: "bg-danger text-white hover:brightness-110",
 };
-export function Button({ variant = "primary", size = "md", className, ...p }: ComponentProps<"button"> & { variant?: Variant; size?: "sm" | "md" | "lg" }) {
+/**
+ * `pending`: proceso en curso → deshabilitado, con spinner y `pendingText` en gerundio («Guardando…»).
+ */
+export function Button({ variant = "primary", size = "md", className, pending, pendingText, children, disabled, ...p }: ComponentProps<"button"> & {
+  variant?: Variant; size?: "sm" | "md" | "lg"; pending?: boolean; pendingText?: ReactNode;
+}) {
   return (
     <button
+      disabled={disabled || pending}
+      aria-busy={pending || undefined}
       className={clsx(
         "inline-flex select-none items-center justify-center gap-2 rounded-xl font-medium transition active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40",
         size === "sm" && "h-8 px-3 text-[13px]",
         size === "md" && "h-10 px-4 text-sm",
         size === "lg" && "h-12 px-5 text-[15px]",
         variants[variant],
+        pending && "disabled:opacity-70",
         className,
       )}
       {...p}
-    />
+    >
+      {pending ? <><Loader2 aria-hidden className="size-4 shrink-0 animate-spin" />{pendingText ?? children}</> : children}
+    </button>
   );
 }
 

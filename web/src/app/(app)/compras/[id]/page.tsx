@@ -39,7 +39,7 @@ export default async function CompraPage({ params }: PageProps<"/compras/[id]">)
         </Card>
       </div>
 
-      <Card>
+      <Card className="overflow-x-auto">
         {/* Móvil */}
         <ul className="divide-y divide-line md:hidden">
           {lines.map((l) => (

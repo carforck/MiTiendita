@@ -6,6 +6,7 @@ import { removeRecordAction, setActiveAction } from "@/app/(app)/record-actions"
 import type { Entity, UseCount } from "@/server/records";
 import { Button } from "./ui";
 import { Sheet } from "./sheet";
+import { toast } from "./toast";
 
 /**
  * Botones Eliminar / Desactivar / Reactivar de un registro maestro.
@@ -22,6 +23,7 @@ export function RecordActions({ entity, id, name, active, after, compact, onDone
   const [ask, setAsk] = useState<null | "delete" | "deactivate">(null);
   const [uses, setUses] = useState<UseCount[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [doing, setDoing] = useState<"delete" | "off" | "on" | null>(null);
 
   const close = () => { setAsk(null); setUses(null); setErr(null); };
   const finish = (deleted: boolean) => {
@@ -29,16 +31,30 @@ export function RecordActions({ entity, id, name, active, after, compact, onDone
     if (deleted && after) router.push(after); else router.refresh();
   };
   const doDelete = () => start(async () => {
-    setErr(null);
-    const r = await removeRecordAction(entity, id);
+    setErr(null); setDoing("delete");
+    const r = await toast.promise(removeRecordAction(entity, id), {
+      loading: `Eliminando ${name}…`,
+      // Si tiene historial no se borra: la hoja explica por qué y ofrece desactivar
+      success: (d) => (d.deleted ? { message: `Se eliminó ${name}` } : null),
+      error: () => null,
+    });
+    setDoing(null);
     if (!r.ok) return setErr(r.message);
     if (r.data.deleted) return finish(true);
     setUses(r.data.uses);
   });
   const doActive = (on: boolean) => start(async () => {
-    setErr(null);
-    const r = await setActiveAction(entity, id, on);
-    if (!r.ok) { setAsk(ask ?? "deactivate"); return setErr(r.message); }
+    setErr(null); setDoing(on ? "on" : "off");
+    const r = await toast.promise(setActiveAction(entity, id, on), {
+      loading: on ? `Reactivando ${name}…` : `Desactivando ${name}…`,
+      success: on
+        ? { message: `Se reactivó ${name}`, detail: "Vuelve a aparecer en las listas y selectores" }
+        : { message: `Se desactivó ${name}`, detail: "Su historial se conserva; puedes reactivarlo cuando quieras" },
+      // Con la hoja abierta el error se explica ahí; al reactivar (sin hoja) lo dice el aviso
+      error: (m) => (ask ? null : m),
+    });
+    setDoing(null);
+    if (!r.ok) return setErr(r.message);
     finish(false);
   });
 
@@ -52,7 +68,7 @@ export function RecordActions({ entity, id, name, active, after, compact, onDone
           </Button>
         ) : (
           <Button type="button" variant="secondary" size={size} disabled={pending} onClick={() => doActive(true)} title="Reactivar" aria-label={`Reactivar ${name}`}>
-            <ArchiveRestore className="size-4" />{!compact && "Reactivar"}
+            <ArchiveRestore className={doing === "on" ? "size-4 animate-pulse" : "size-4"} />{!compact && (doing === "on" ? "Reactivando…" : "Reactivar")}
           </Button>
         )}
         <Button type="button" variant="danger" size={size} disabled={pending} onClick={() => setAsk("delete")} title="Eliminar" aria-label={`Eliminar ${name}`}>
@@ -80,11 +96,11 @@ export function RecordActions({ entity, id, name, active, after, compact, onDone
           <div className="mt-5 flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={close}>Cancelar</Button>
             {uses ? (
-              active && <Button type="button" disabled={pending} onClick={() => doActive(false)}><Archive className="size-4" />Desactivar</Button>
+              active && <Button type="button" pending={doing === "off"} pendingText="Desactivando…" disabled={pending} onClick={() => doActive(false)}><Archive className="size-4" />Desactivar</Button>
             ) : ask === "delete" ? (
-              <Button type="button" variant="danger" disabled={pending} onClick={doDelete}><Trash2 className="size-4" />Eliminar</Button>
+              <Button type="button" variant="danger" pending={doing === "delete"} pendingText="Eliminando…" disabled={pending} onClick={doDelete}><Trash2 className="size-4" />Eliminar</Button>
             ) : (
-              <Button type="button" disabled={pending} onClick={() => doActive(false)}><Archive className="size-4" />Desactivar</Button>
+              <Button type="button" pending={doing === "off"} pendingText="Desactivando…" disabled={pending} onClick={() => doActive(false)}><Archive className="size-4" />Desactivar</Button>
             )}
           </div>
         </Sheet>

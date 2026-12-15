@@ -7,6 +7,7 @@ import { shrink } from "../productos/photo-field";
 import { createExpenseAction } from "./actions";
 import { MoneyInput } from "@/components/money-input";
 import { Button, Input, Label } from "@/components/ui";
+import { toast } from "@/components/toast";
 import { DynIcon, tint } from "@/components/icons";
 import { EXPENSE_CATEGORIES, type ExpenseKind, type PaidFrom } from "@/domain/expenses";
 import { formatMoney, toCents } from "@/domain/money";
@@ -23,12 +24,6 @@ export type SupplierOption = { id: number; name: string; company: string | null 
 /** Botón grande (tarjeta) o normal que abre la hoja para registrar un gasto o un pago a proveedor. */
 export function ExpenseButton({ cash, suppliers, tile }: { cash: CashContext; suppliers: SupplierOption[]; tile?: boolean }) {
   const [open, setOpen] = useState(false);
-  const [done, setDone] = useState<string | null>(null);
-  useEffect(() => {
-    if (!done) return;
-    const t = setTimeout(() => setDone(null), 6000);
-    return () => clearTimeout(t);
-  }, [done]);
   return (
     <>
       {tile ? (
@@ -44,15 +39,14 @@ export function ExpenseButton({ cash, suppliers, tile }: { cash: CashContext; su
       ) : (
         <Button onClick={() => setOpen(true)}><Plus className="size-4" /> Registrar gasto o pago</Button>
       )}
-      {done && <p role="status" className="mt-2 text-sm text-ok">{done}</p>}
-      {open && <ExpenseSheet cash={cash} suppliers={suppliers} onClose={() => setOpen(false)} onDone={(m) => { setOpen(false); setDone(m); }} />}
+      {open && <ExpenseSheet cash={cash} suppliers={suppliers} onClose={() => setOpen(false)} onDone={() => setOpen(false)} />}
     </>
   );
 }
 
 const OTHER_SUPPLIER = "otro";
 
-function ExpenseSheet({ cash, suppliers, onClose, onDone }: { cash: CashContext; suppliers: SupplierOption[]; onClose: () => void; onDone: (msg: string) => void }) {
+function ExpenseSheet({ cash, suppliers, onClose, onDone }: { cash: CashContext; suppliers: SupplierOption[]; onClose: () => void; onDone: () => void }) {
   const [kind, setKind] = useState<ExpenseKind>("expense");
   const [category, setCategory] = useState<string>("");
   const [supplier, setSupplier] = useState<string>("");
@@ -91,9 +85,16 @@ function ExpenseSheet({ cash, suppliers, onClose, onDone }: { cash: CashContext;
     }
     if (photo) fd.set("photo", photo, "soporte.jpg");
     start(async () => {
-      const r = await createExpenseAction(fd);
+      const what = kind === "expense" ? "Gasto" : "Pago a proveedor";
+      const from = paidFrom === "drawer" ? "de la caja" : paidFrom === "fund" ? "del fondo aparte" : "por transferencia u otro";
+      // El error se queda en el formulario (con lo digitado); el aviso cuenta el avance y el resultado
+      const r = await toast.promise(createExpenseAction(fd), {
+        loading: `Registrando ${what.toLowerCase()}…`, loadingDetail: photo ? "Subiendo la foto del soporte" : undefined,
+        success: (d) => ({ message: `${what} #${d.id} registrado`, detail: `${formatMoney(toCents(amount) ?? 0)} ${from} · pendiente de aprobación`, duration: 6000 }),
+        error: () => null,
+      });
       if (!r.ok) return setError(r.message);
-      onDone(`${kind === "expense" ? "Gasto" : "Pago a proveedor"} #${r.data.id} registrado. Queda pendiente de aprobación.`);
+      onDone();
     });
   };
 
@@ -200,7 +201,7 @@ function ExpenseSheet({ cash, suppliers, onClose, onDone }: { cash: CashContext;
         </div>
 
         {error && <p role="alert" className="rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
-        <Button size="lg" className="w-full" disabled={pending || busyPhoto}>{pending ? "Guardando…" : kind === "expense" ? "Registrar gasto" : "Registrar pago"}</Button>
+        <Button size="lg" className="w-full" disabled={busyPhoto} pending={pending} pendingText="Registrando…">{busyPhoto ? "Preparando foto…" : kind === "expense" ? "Registrar gasto" : "Registrar pago"}</Button>
       </form>
     </Sheet>
   );

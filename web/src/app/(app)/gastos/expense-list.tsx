@@ -3,6 +3,7 @@ import { useEffect, useState, useTransition } from "react";
 import { Check, Image as ImageIcon, X } from "lucide-react";
 import { Sheet } from "@/components/sheet";
 import { reviewExpenseAction } from "./actions";
+import { toast } from "@/components/toast";
 import { Badge, Button, Label } from "@/components/ui";
 import { IconTile } from "@/components/icons";
 import { categoryLook, PAID_FROM_LABEL, REVIEW_NOTE_MAX, REVIEW_NOTE_MIN, STATUS_LABEL, type ExpenseKind, type ExpenseStatus, type PaidFrom } from "@/domain/expenses";
@@ -21,17 +22,20 @@ const POCKET_TONE: Record<PaidFrom, "neutral" | "accent"> = { drawer: "neutral",
 export function ExpenseList({ items, canReview, showUser = true }: { items: ExpenseItem[]; canReview?: boolean; showUser?: boolean }) {
   const [zoom, setZoom] = useState<ExpenseItem | null>(null);
   const [rejecting, setRejecting] = useState<ExpenseItem | null>(null);
-  const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
+  const [approving, setApproving] = useState<number | null>(null);
   const [pending, start] = useTransition();
 
   const approve = (x: ExpenseItem) => start(async () => {
-    const r = await reviewExpenseAction(x.id, "approve", "");
-    setMsg(r.ok ? { tone: "ok", text: `#${x.id} aprobado.` } : { tone: "err", text: r.message });
+    setApproving(x.id);
+    await toast.promise(reviewExpenseAction(x.id, "approve", ""), {
+      loading: `Aprobando #${x.id}…`,
+      success: { message: `${x.kind === "supplier_payment" ? "Pago" : "Gasto"} #${x.id} aprobado`, detail: `${formatMoney(x.amount)} · registró ${x.userName}` },
+    });
+    setApproving(null);
   });
 
   return (
     <>
-      {msg && <p role="status" className={`px-5 pt-3 text-sm ${msg.tone === "ok" ? "text-ok" : "text-danger"}`}>{msg.text}</p>}
       <ul className="divide-y divide-line">
         {items.map((x) => {
           const look = categoryLook(x.kind, x.category);
@@ -69,7 +73,7 @@ export function ExpenseList({ items, canReview, showUser = true }: { items: Expe
                     {canReview && x.status === "pending" && (
                       <span className="ml-auto flex gap-2">
                         <Button size="sm" variant="secondary" disabled={pending} onClick={() => setRejecting(x)} className="text-danger"><X className="size-4" /> Rechazar</Button>
-                        <Button size="sm" disabled={pending} onClick={() => approve(x)}><Check className="size-4" /> Aprobar</Button>
+                        <Button size="sm" disabled={pending} pending={approving === x.id} pendingText="Aprobando…" onClick={() => approve(x)}><Check className="size-4" /> Aprobar</Button>
                       </span>
                     )}
                   </div>
@@ -80,7 +84,7 @@ export function ExpenseList({ items, canReview, showUser = true }: { items: Expe
         })}
       </ul>
       {zoom?.imageUrl && <Lightbox src={zoom.imageUrl} title={`Soporte #${zoom.id} · ${formatMoney(zoom.amount)}`} onClose={() => setZoom(null)} />}
-      {rejecting && <RejectSheet item={rejecting} onClose={() => setRejecting(null)} onDone={(t) => { setRejecting(null); setMsg({ tone: "ok", text: t }); }} />}
+      {rejecting && <RejectSheet item={rejecting} onClose={() => setRejecting(null)} onDone={() => setRejecting(null)} />}
     </>
   );
 }
@@ -103,7 +107,7 @@ function Lightbox({ src, title, onClose }: { src: string; title: string; onClose
   );
 }
 
-function RejectSheet({ item, onClose, onDone }: { item: ExpenseItem; onClose: () => void; onDone: (msg: string) => void }) {
+function RejectSheet({ item, onClose, onDone }: { item: ExpenseItem; onClose: () => void; onDone: () => void }) {
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -113,9 +117,14 @@ function RejectSheet({ item, onClose, onDone }: { item: ExpenseItem; onClose: ()
       <form onSubmit={(ev) => {
         ev.preventDefault();
         start(async () => {
-          const r = await reviewExpenseAction(item.id, "reject", note);
+          setError(null);
+          const r = await toast.promise(reviewExpenseAction(item.id, "reject", note), {
+            loading: `Rechazando #${item.id}…`,
+            success: { tone: "warn", message: `#${item.id} rechazado`, detail: `Queda a revisar con ${item.userName}` },
+            error: () => null,
+          });
           if (!r.ok) return setError(r.message);
-          onDone(`#${item.id} rechazado: queda a revisar con ${item.userName}.`);
+          onDone();
         });
       }} className="space-y-3">
         <p className="rounded-xl bg-warn/10 px-3 py-2 text-xs text-ink-2">
@@ -129,7 +138,7 @@ function RejectSheet({ item, onClose, onDone }: { item: ExpenseItem; onClose: ()
           <div className="mt-1 text-right text-xs text-ink-3">{len}/{REVIEW_NOTE_MAX} · mínimo {REVIEW_NOTE_MIN}</div>
         </div>
         {error && <p role="alert" className="text-sm text-danger">{error}</p>}
-        <Button variant="danger" size="lg" className="w-full" disabled={pending || len < REVIEW_NOTE_MIN}>Rechazar</Button>
+        <Button variant="danger" size="lg" className="w-full" disabled={len < REVIEW_NOTE_MIN} pending={pending} pendingText="Rechazando…">Rechazar</Button>
       </form>
     </Sheet>
   );

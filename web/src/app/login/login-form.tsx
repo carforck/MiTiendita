@@ -41,7 +41,7 @@ export function LoginForm({ demo }: { demo: boolean }) {
             </div>
           </div>
           {state?.error && <p role="alert" className="text-sm text-danger">{state.error}</p>}
-          <Button type="submit" size="lg" className="w-full" disabled={pending}>{pending ? "Entrando…" : "Entrar"}</Button>
+          <Button type="submit" size="lg" className="w-full" pending={pending} pendingText="Entrando…">Entrar</Button>
         </form>
       </Card>
 
@@ -96,7 +96,7 @@ function PasswordHelp({ onClose }: { onClose: () => void }) {
             <Label htmlFor="help-email">Correo</Label>
             <Input id="help-email" name="email" type="email" required autoFocus placeholder="tu@correo.com" />
           </div>
-          <Button type="submit" size="lg" className="w-full" disabled={pending}>{pending ? "Enviando…" : "Avisar al administrador"}</Button>
+          <Button type="submit" size="lg" className="w-full" pending={pending} pendingText="Enviando aviso…">Avisar al administrador</Button>
         </form>
       )}
     </Sheet>

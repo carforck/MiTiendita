@@ -8,6 +8,7 @@ import { IconTile } from "@/components/icons";
 import { Sheet } from "@/components/sheet";
 import { RecordActions } from "@/components/record-actions";
 import { saveMethodAction } from "./actions";
+import { toast } from "@/components/toast";
 
 export interface MethodItem { id: number; name: string; kind: "cash" | "other"; icon: string; active: boolean; channels: string[]; asksReference: boolean; payments: number }
 type Draft = Omit<MethodItem, "kind" | "active" | "payments" | "id"> & { id: number | null; kind: "cash" | "other" };
@@ -42,7 +43,7 @@ export function MethodsPanel({ methods, header }: { methods: MethodItem[]; heade
                 </div>
                 <div className="mt-1 flex flex-wrap gap-1">
                   {x.channels.map((c) => <span key={c} className="rounded-full bg-surface-2 px-2 py-0.5 text-xs text-ink-2">{c}</span>)}
-                  <span className="tabular text-xs text-ink-3">{x.payments} pago{x.payments === 1 ? "" : "s"} registrados</span>
+                  <span className="tabular text-xs text-ink-3">{x.payments} {x.payments === 1 ? "pago registrado" : "pagos registrados"}</span>
                 </div>
               </div>
               <div className="ml-auto flex items-center gap-1">
@@ -74,7 +75,11 @@ function MethodDialog({ initial, onClose }: { initial: Draft; onClose: () => voi
   };
   const save = () => start(async () => {
     setError(null);
-    const r = await saveMethodAction(d.id, { name: d.name, icon: d.icon, channels: d.channels, asksReference: d.asksReference });
+    const r = await toast.promise(saveMethodAction(d.id, { name: d.name, icon: d.icon, channels: d.channels, asksReference: d.asksReference }), {
+      loading: d.id ? "Guardando método de pago…" : "Creando método de pago…",
+      success: { message: d.id ? `Método «${d.name.trim()}» actualizado` : `Método «${d.name.trim()}» creado`, detail: d.id ? undefined : "Ya aparece al cobrar en Vender" },
+      error: () => null, // se explica en el formulario
+    });
     if (!r.ok) return setError(r.message);
     onClose(); router.refresh();
   });
@@ -124,7 +129,7 @@ function MethodDialog({ initial, onClose }: { initial: Draft; onClose: () => voi
           </>
         )}
         {error && <p role="alert" className="text-sm text-danger">{error}</p>}
-        <Button size="lg" className="w-full" disabled={pending}>{pending ? "Guardando…" : "Guardar"}</Button>
+        <Button size="lg" className="w-full" pending={pending} pendingText="Guardando…">Guardar</Button>
       </form>
     </Sheet>
   );

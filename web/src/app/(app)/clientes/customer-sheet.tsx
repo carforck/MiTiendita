@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState, useTransition, type ReactNode } fro
 import clsx from "clsx";
 import { AtSign, IdCard, Phone, UserRound, X } from "lucide-react";
 import { Button, Input, Label } from "@/components/ui";
+import { toast } from "@/components/toast";
 import { nitCheckDigit, normalizeDocId, validateCustomer, type CustomerErrors, type CustomerField } from "@/domain/customers";
 import { createCustomerAction, updateCustomerAction } from "./actions";
 
@@ -47,7 +48,12 @@ export function CustomerSheet({ customer, compact = false, onClose, onSaved }: {
     const check = validateCustomer(v, { currentDocId: customer?.docId ?? null });
     if (!check.ok) { setErrors(check.errors); return; }
     start(async () => {
-      const r = editing ? await updateCustomerAction(customer.id, v) : await createCustomerAction(v);
+      // Los errores se muestran en el formulario (por campo); el aviso cuenta el avance y el resultado
+      const r = await toast.promise(editing ? updateCustomerAction(customer.id, v) : createCustomerAction(v), {
+        loading: editing ? "Guardando cliente…" : "Creando cliente…",
+        success: (d) => ({ message: editing ? "Cliente actualizado" : `Cliente creado: ${d.name}`, detail: !editing && compact ? "Quedó elegido en esta venta" : undefined }),
+        error: () => null,
+      });
       if (r.ok) { onSaved({ id: r.data.id, name: r.data.name, docId: r.data.docId }); return; }
       const fields = (r.data?.fields ?? null) as CustomerErrors | null;
       if (fields) setErrors(fields);
@@ -97,7 +103,7 @@ export function CustomerSheet({ customer, compact = false, onClose, onSaved }: {
         {formError && <p role="alert" className="mt-4 rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{formError}</p>}
         <div className="mt-5 flex gap-2">
           <Button type="button" variant="secondary" size="lg" className="flex-1" onClick={onClose}>Cancelar</Button>
-          <Button type="submit" size="lg" className="flex-1" disabled={pending}>{pending ? "Guardando…" : editing ? "Guardar cambios" : "Crear cliente"}</Button>
+          <Button type="submit" size="lg" className="flex-1" pending={pending} pendingText={editing ? "Guardando…" : "Creando…"}>{editing ? "Guardar cambios" : "Crear cliente"}</Button>
         </div>
       </form>
     </div>

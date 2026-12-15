@@ -23,13 +23,13 @@ export default async function ComprasPage() {
           <Link href="/compras/nueva" className={`${linkBtn} bg-accent text-white hover:brightness-110`}><Plus className="size-4" /> Nueva compra</Link>
         </>}
       />
-      <Card>
+      <Card className="overflow-x-auto">
         {rows.length === 0 ? (
           <Empty icon={<Truck className="size-8" />} title="Aún no hay compras">Registra la primera factura de un proveedor.</Empty>
         ) : (
           <>
             {/* Móvil: lista */}
-            <ul className="divide-y divide-line md:hidden">
+            <ul className="divide-y divide-line lg:hidden">
               {rows.map((r) => (
                 <li key={r.id}>
                   <Link href={`/compras/${r.id}`} className="flex items-center gap-3 px-4 py-3 active:bg-surface-2">
@@ -46,7 +46,7 @@ export default async function ComprasPage() {
               ))}
             </ul>
             {/* Escritorio: tabla */}
-            <table className="tabular hidden w-full text-sm md:table">
+            <table className="tabular hidden w-full text-sm lg:table">
               <thead className="text-left text-xs text-ink-2"><tr className="border-b border-line">
                 <th className="px-5 py-3 font-medium">N.º</th><th className="px-3 py-3 font-medium">Proveedor</th><th className="px-3 py-3 font-medium">Factura / remisión</th>
                 <th className="px-3 py-3 text-right font-medium">Ítems</th><th className="px-3 py-3 text-right font-medium">Total</th><th className="px-3 py-3 font-medium">Registró</th><th className="px-3 py-3 font-medium">Fecha</th><th className="w-10" />
@@ -56,8 +56,8 @@ export default async function ComprasPage() {
                   <tr key={r.id} className="group relative hover:bg-surface-2">
                     <td className="px-5 py-3 text-ink-2"><Link href={`/compras/${r.id}`} className="after:absolute after:inset-0" aria-label={`Ver compra #${r.id} de ${r.supplier}`}>#{r.id}</Link></td>
                     <td className="px-3 py-3"><div className="flex items-center gap-3"><IconTile name="package" color="green" size="sm" /><span className="font-medium">{r.supplier}</span></div></td>
-                    <td className="px-3 py-3">{r.invoiceRef}</td>
-                    <td className="px-3 py-3 text-right text-ink-2">{r.items} <span className="text-ink-3">({r.units} u.)</span></td>
+                    <td className="whitespace-nowrap px-3 py-3">{r.invoiceRef}</td>
+                    <td className="whitespace-nowrap px-3 py-3 text-right text-ink-2">{r.items} <span className="text-ink-3">({r.units} u.)</span></td>
                     <td className="px-3 py-3 text-right font-semibold">{formatMoney(r.total)}</td>
                     <td className="px-3 py-3 text-ink-2">{r.user}</td>
                     <td className="whitespace-nowrap px-3 py-3 text-ink-2">{formatDateTime(r.createdAt)}</td>

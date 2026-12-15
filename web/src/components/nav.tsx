@@ -3,17 +3,18 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import clsx from "clsx";
-import { PanelLeftClose, PanelLeftOpen, UserRound, BarChart3, Boxes, ClipboardList, Ellipsis, LayoutGrid, LogOut, Receipt, ReceiptText, ShieldCheck, ShoppingBag, Store, Truck, UserCog, Users, Wallet, X, CreditCard } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, UserRound, House, Boxes, ClipboardList, Ellipsis, LayoutGrid, LogOut, Receipt, ReceiptText, ShieldCheck, ShoppingBag, Store, Truck, UserCog, Users, Wallet, X, CreditCard } from "lucide-react";
 import type { Permission, Role } from "@/domain/permissions";
 import { ROLE_LABEL, can } from "@/domain/permissions";
 import { devRoleAction, logoutAction } from "@/app/actions";
 import { tint, type Tint } from "@/components/icons";
+import { LockScreen } from "@/components/lock-screen";
 import { HistoryButtons, MobileTopBar, NavCoach, SwipeNav, useHistoryNav } from "@/components/nav-history";
 
 type Item = { href: string; label: string; icon: typeof LayoutGrid; color: Tint; perm?: Permission; tab?: boolean };
 /** Menú agrupado como Ajustes de macOS: de lo diario (vender) a lo administrativo. */
 const GROUPS: { title: string; items: Item[] }[] = [
-  { title: "", items: [{ href: "/", label: "Resumen", icon: BarChart3, color: "indigo", perm: "report.view", tab: true }] },
+  { title: "", items: [{ href: "/", label: "Inicio", icon: House, color: "indigo", tab: true }] },
   {
     title: "Mostrador",
     items: [
@@ -54,7 +55,7 @@ function NavLink({ item, active, onClick, badge }: { item: Item; active: boolean
       aria-label={label}
       aria-current={active ? "page" : undefined}
       className={clsx(
-        "relative flex items-center gap-3 rounded-[10px] px-2 py-1.5 text-[14px] transition",
+        "relative flex items-center gap-3 rounded-[10px] px-2 py-1.5 text-[14px] transition md:[@media(max-height:840px)]:py-1",
         active ? "bg-black/[0.07] font-semibold text-ink" : "text-ink hover:bg-black/[0.04]",
       )}
     >
@@ -105,6 +106,7 @@ export function Nav({ user, devMode = false, badges }: { user: { name: string; r
       </>} />
       <SwipeNav nav={history} />
       <NavCoach />
+      <LockScreen name={user.name} noPassword={devMode} />
       {/* Barra lateral (tablet/escritorio) */}
       <aside className="no-print fixed inset-y-0 left-0 z-30 hidden w-[var(--sb-w)] flex-col overflow-hidden transition-[width] duration-200 border-r border-line bg-[#fafafc]/90 px-3 py-5 backdrop-blur-xl md:flex">
         <div className="mb-5 flex items-center gap-2.5 pl-1">
@@ -139,7 +141,8 @@ export function Nav({ user, devMode = false, badges }: { user: { name: string; r
       {/* Barra de pestañas (móvil, estilo iOS) */}
       <nav aria-label="Menú" className="hide-on-kb no-print fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-glass pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden">
         {tabs.map(({ href, label, icon: Icon }) => (
-          <Link key={href} href={href} aria-current={active(href) ? "page" : undefined} className={clsx("relative flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] font-medium", active(href) ? "text-accent" : "text-ink-2")}>
+          <Link key={href} href={href} aria-current={active(href) ? "page" : undefined}
+            onClick={(e) => { if (path === href) { e.preventDefault(); scrollToTop(); } }} className={clsx("relative flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] font-medium", active(href) ? "text-accent" : "text-ink-2")}>
             {!!badges?.[href] && <Dot />}
             <Icon className="size-6" strokeWidth={active(href) ? 2.1 : 1.7} />
             {label}
@@ -174,6 +177,12 @@ export function Nav({ user, devMode = false, badges }: { user: { name: string; r
       )}
     </>
   );
+}
+
+/** Pestaña activa tocada de nuevo: sube al principio de la página y de las listas con scroll propio. */
+function scrollToTop() {
+  window.scrollTo({ top: 0, behavior: "smooth" });
+  document.querySelectorAll<HTMLElement>("main .overflow-y-auto").forEach((el) => el.scrollTo({ top: 0, behavior: "smooth" }));
 }
 
 /** Marca <html data-kb="open"> mientras el teclado en pantalla del celular está abierto. */

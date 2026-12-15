@@ -122,3 +122,10 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; }
 
 /* Teclado del celular abierto: lo fijo abajo (pestañas, barra del carrito) se esconde para no quedar flotando arriba */
 :root[data-kb="open"] .hide-on-kb { display: none !important; }
+
+/* Avisos (toasts) y barra de progreso de navegación */
+@keyframes toast-in { from { opacity: 0; translate: 0 -8px; scale: 0.98; } to { opacity: 1; translate: 0 0; scale: 1; } }
+.toast-in { animation: toast-in 0.18s ease-out; }
+@keyframes nav-progress { from { width: 0%; } to { width: 85%; } }
+.nav-progress { animation: nav-progress 8s cubic-bezier(0.1, 0.7, 0.2, 1) forwards; }
+@media (prefers-reduced-motion: reduce) { .toast-in { animation: none; } .nav-progress { animation: none; width: 60%; } }

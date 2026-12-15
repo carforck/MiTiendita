@@ -37,7 +37,7 @@ export default async function GastosPage({ searchParams }: PageProps<"/gastos">)
       <nav aria-label="Filtrar por estado" className="mb-3 grid grid-cols-4 rounded-xl bg-black/[0.05] p-1 text-[13px] sm:inline-grid sm:text-sm">
         {EXPENSE_FILTERS.map((x) => (
           <Link key={x.id} href={`/gastos?f=${x.id}`} scroll={false} aria-current={x.id === filter ? "page" : undefined}
-            className={clsx("rounded-[9px] px-2 py-1.5 text-center font-medium transition sm:px-3.5", x.id === filter ? "bg-surface shadow-sm" : "text-ink-2 hover:text-ink")}>
+            className={clsx("flex min-w-0 flex-col items-center rounded-[9px] px-1 py-1.5 text-center font-medium leading-tight transition sm:block sm:px-3.5 sm:leading-normal", x.id === filter ? "bg-surface shadow-sm" : "text-ink-2 hover:text-ink")}>
             {x.label} <span className="tabular text-ink-3">{countOf(x.id)}</span>
           </Link>
         ))}

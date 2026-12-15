@@ -4,6 +4,8 @@ import { useState, useTransition } from "react";
 import { Ban, RotateCcw, X } from "lucide-react";
 import { returnAction, voidSaleAction } from "@/app/actions";
 import { Button, Input, Label } from "@/components/ui";
+import { toast } from "@/components/toast";
+import { formatMoney } from "@/domain/money";
 
 export function SaleActions({ saleId, canVoid, canReturn, lines, methods }: {
   saleId: number; canVoid: boolean; canReturn: boolean;
@@ -26,13 +28,24 @@ export function SaleActions({ saleId, canVoid, canReturn, lines, methods }: {
           <form
             role="dialog" aria-modal aria-labelledby="dlg-title"
             className="relative max-h-[92dvh] w-full max-w-md space-y-4 overflow-y-auto rounded-t-[24px] bg-surface p-6 shadow-2xl sm:rounded-[24px]"
-            action={(fd) => start(async () => {
+            // onSubmit (no action): si el servidor rechaza, lo digitado no se borra
+            onSubmit={(e) => { e.preventDefault(); const fd = new FormData(e.currentTarget); start(async () => {
               const reason = String(fd.get("reason") ?? "");
+              setError(null);
+              const units = Object.values(qty).reduce((a, b) => a + b, 0);
+              const method = methods.find((m) => m.id === Number(fd.get("method")))?.name;
+              // El error se muestra en el formulario; el aviso cuenta el avance y el resultado
               const r = mode === "void"
-                ? await voidSaleAction(saleId, reason)
-                : await returnAction({ token, saleId, reason, refundMethodId: Number(fd.get("method")), items: Object.entries(qty).map(([lineId, quantity]) => ({ lineId: Number(lineId), quantity })) });
+                ? await toast.promise(voidSaleAction(saleId, reason), {
+                  loading: `Anulando la venta #${saleId}…`, loadingDetail: "Reponiendo stock y ajustando la caja",
+                  success: { message: `Venta #${saleId} anulada`, detail: "Stock repuesto · queda en auditoría" }, error: () => null,
+                })
+                : await toast.promise(returnAction({ token, saleId, reason, refundMethodId: Number(fd.get("method")), items: Object.entries(qty).map(([lineId, quantity]) => ({ lineId: Number(lineId), quantity })) }), {
+                  loading: "Registrando devolución…",
+                  success: (d) => ({ message: `Devolución registrada · ${units} ${units === 1 ? "unidad" : "unidades"}`, detail: `Reembolso ${formatMoney(d.total)}${method ? ` en ${method}` : ""} · stock repuesto` }), error: () => null,
+                });
               if (r.ok) close(); else setError(r.message);
-            })}
+            }); }}
           >
             <button type="button" onClick={close} className="absolute right-4 top-4 rounded-full bg-surface-2 p-1.5 text-ink-2" aria-label="Cerrar"><X className="size-4" /></button>
             <h2 id="dlg-title" className="text-lg font-semibold">{mode === "void" ? "Anular venta" : "Registrar devolución"}</h2>
@@ -55,10 +68,11 @@ export function SaleActions({ saleId, canVoid, canReturn, lines, methods }: {
             )}
             <div><Label htmlFor="reason">Motivo</Label><Input id="reason" name="reason" required minLength={10} maxLength={255} placeholder="Mínimo 10 caracteres" /></div>
             {error && <p role="alert" className="text-sm text-danger">{error}</p>}
-            <Button size="lg" variant={mode === "void" ? "danger" : "primary"} className="w-full" disabled={pending}>{pending ? "Procesando…" : mode === "void" ? "Anular venta" : "Registrar devolución"}</Button>
+            <Button size="lg" variant={mode === "void" ? "danger" : "primary"} className="w-full" pending={pending} pendingText={mode === "void" ? "Anulando…" : "Registrando devolución…"}>{mode === "void" ? "Anular venta" : "Registrar devolución"}</Button>
           </form>
         </div>
       )}
     </>
   );
 }
+

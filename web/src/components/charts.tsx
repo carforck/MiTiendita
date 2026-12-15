@@ -103,3 +103,53 @@ export function Delta({ cur, prev, label }: { cur: number; prev: number; label: 
     </span>
   );
 }
+
+const HEX: Record<string, string> = {
+  blue: "#007aff", green: "#34c759", red: "#ff3b30", orange: "#ff9500", amber: "#ffb800",
+  pink: "#ff2d55", purple: "#af52de", teal: "#30b0c7", indigo: "#5856d6", gray: "#8e8e93",
+};
+
+/**
+ * Dona de participación (métodos de pago, categorías): total en el centro, leyenda con nombre, % y valor
+ * (la identidad nunca depende solo del color). Cada segmento muestra su detalle al pasar el mouse.
+ */
+export function Donut({ items, label = "Total", size = 148 }: { items: { name: string; total: number; color: string }[]; label?: string; size?: number }) {
+  const data = items.filter((i) => i.total > 0);
+  const sum = data.reduce((s, i) => s + i.total, 0);
+  const r = 42, c = 2 * Math.PI * r, gap = data.length > 1 ? 1.2 : 0;
+  // Inicio de cada segmento: suma de los anteriores
+  const offsets = data.map((_, k) => data.slice(0, k).reduce((t, x) => t + (x.total / sum) * c, 0));
+  return (
+    <div className="flex flex-col items-center gap-4">
+      <figure className="relative shrink-0" style={{ width: size, height: size }}>
+        <svg viewBox="0 0 100 100" className="size-full -rotate-90" role="img" aria-label={`${label}: ${formatMoney(sum)}`}>
+          <circle cx="50" cy="50" r={r} fill="none" stroke="rgba(0,0,0,0.05)" strokeWidth="12" />
+          {data.map((i, k) => {
+            const len = (i.total / sum) * c;
+            return (
+              <circle key={i.name} cx="50" cy="50" r={r} fill="none" stroke={HEX[i.color] ?? HEX.blue} strokeWidth="12"
+                strokeDasharray={`${Math.max(len - gap, 0.5)} ${c}`} strokeDashoffset={-offsets[k]} className="transition-opacity hover:opacity-80">
+                <title>{`${i.name}: ${formatMoney(i.total)} (${pct.format(i.total / sum)})`}</title>
+              </circle>
+            );
+          })}
+        </svg>
+        <figcaption className="absolute inset-0 grid place-content-center text-center">
+          <span className="text-[11px] text-ink-2">{label}</span>
+          <span className="tabular text-[15px] font-semibold">{`$ ${compact.format(sum / 100)}`}</span>
+        </figcaption>
+      </figure>
+      <ul className="w-full min-w-0 flex-1 space-y-2 text-sm">
+        {data.length === 0 && <li className="text-ink-2">Sin datos en el período.</li>}
+        {data.map((i) => (
+          <li key={i.name} className="flex items-center gap-2">
+            <span className="size-2.5 shrink-0 rounded-full" style={{ background: HEX[i.color] ?? HEX.blue }} aria-hidden />
+            <span className="min-w-0 flex-1 truncate">{i.name}</span>
+            <span className="tabular text-xs text-ink-2">{pct.format(i.total / sum)}</span>
+            <span className="tabular shrink-0 text-right font-medium">{formatMoney(i.total)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

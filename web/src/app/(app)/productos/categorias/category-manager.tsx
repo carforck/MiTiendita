@@ -5,6 +5,7 @@ import { Button, Card, Input, Label } from "@/components/ui";
 import { IconTile, type Tint } from "@/components/icons";
 import { ColorPicker, IconPicker } from "../pickers";
 import { saveCategoryAction } from "../actions";
+import { toast } from "@/components/toast";
 import { RecordActions } from "@/components/record-actions";
 import { Badge } from "@/components/ui";
 
@@ -51,7 +52,12 @@ function CategoryDialog({ initial, onClose }: { initial: Draft; onClose: () => v
         role="dialog" aria-modal aria-labelledby="cat-dlg-title"
         className="relative max-h-[92dvh] w-full max-w-lg space-y-4 overflow-y-auto rounded-t-[24px] bg-surface p-6 shadow-2xl sm:rounded-[24px]"
         action={() => start(async () => {
-          const r = await saveCategoryAction(d.id, { name: d.name, icon: d.icon, color: d.color });
+          setError(null);
+          const r = await toast.promise(saveCategoryAction(d.id, { name: d.name, icon: d.icon, color: d.color }), {
+            loading: d.id ? "Guardando categoría…" : "Creando categoría…",
+            success: { message: d.id ? `Categoría «${d.name.trim()}» actualizada` : `Categoría «${d.name.trim()}» creada` },
+            error: () => null, // se explica en el formulario
+          });
           if (r.ok) onClose(); else setError(r.message);
         })}
       >
@@ -76,7 +82,7 @@ function CategoryDialog({ initial, onClose }: { initial: Draft; onClose: () => v
           <IconPicker value={d.icon} onChange={(icon) => icon && setD({ ...d, icon })} color={d.color} label="Ícono de la categoría" />
         </div>
         {error && <p role="alert" className="text-sm text-danger">{error}</p>}
-        <Button size="lg" className="w-full" disabled={pending}>{pending ? "Guardando…" : "Guardar categoría"}</Button>
+        <Button size="lg" className="w-full" pending={pending} pendingText="Guardando…">Guardar categoría</Button>
         {d.id && (
           <div className="flex items-center justify-between gap-3 border-t border-line pt-4">
             <span className="text-sm text-ink-2">{initial.active === false ? "Categoría inactiva" : "Categoría activa"}</span>

@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useId, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
 /** Hoja inferior en móvil, ventana centrada en escritorio (mismo estilo que los diálogos de Ventas/Productos). */
@@ -10,7 +11,9 @@ export function Sheet({ title, subtitle, onClose, children, wide }: { title: str
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [onClose]);
-  return (
+  // En <body>: un ancestro con backdrop-blur/transform anclaría el "fixed" a él y la hoja quedaría fuera de lugar
+  if (typeof document === "undefined") return null;
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center text-left sm:items-center sm:p-4">
       <div className="absolute inset-0 bg-black/30 backdrop-blur-sm" onClick={onClose} />
       <div
@@ -24,6 +27,7 @@ export function Sheet({ title, subtitle, onClose, children, wide }: { title: str
         </div>
         <div className="overflow-y-auto overflow-x-hidden px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -4,6 +4,7 @@ import { Button, Input, Label } from "@/components/ui";
 import { normalizeSupplier, SUPPLIER_ERROR_MSG } from "@/domain/purchases";
 import { createSupplierAction, updateSupplierAction } from "./actions";
 import { Sheet } from "@/components/sheet";
+import { toast } from "@/components/toast";
 
 export interface SupplierRow { id: number; name: string; company: string | null; phone: string | null; email: string | null }
 
@@ -25,7 +26,12 @@ export function SupplierDialog({ supplier, onClose, onSaved }: { supplier?: Supp
             const input = { name: String(fd.get("name") ?? ""), company: String(fd.get("company") ?? ""), phone: String(fd.get("phone") ?? ""), email: String(fd.get("email") ?? "") };
             const local = normalizeSupplier(input);
             if (!local.ok) return setError(SUPPLIER_ERROR_MSG[local.error]);
-            const r = supplier ? await updateSupplierAction(supplier.id, input) : await createSupplierAction(input);
+            setError(null);
+            const r = await toast.promise(supplier ? updateSupplierAction(supplier.id, input) : createSupplierAction(input), {
+              loading: supplier ? "Guardando proveedor…" : "Creando proveedor…",
+              success: { message: supplier ? "Proveedor actualizado" : "Proveedor creado", detail: local.value.name },
+              error: () => null, // se explica en el formulario
+            });
             if (!r.ok) return setError(r.message);
             onSaved({ id: supplier?.id ?? (r.data as { id: number }).id, ...local.value });
           });
@@ -38,7 +44,7 @@ export function SupplierDialog({ supplier, onClose, onSaved }: { supplier?: Supp
           <div><Label htmlFor={`${p}-email`}>Correo <span className="font-normal text-ink-3">(opcional)</span></Label><Input id={`${p}-email`} name="email" type="email" maxLength={120} defaultValue={supplier?.email ?? ""} placeholder="pedidos@proveedor.co" /></div>
         </div>
         {error && <p role="alert" className="text-sm text-danger">{error}</p>}
-        <Button size="lg" className="w-full" disabled={pending}>{pending ? "Guardando…" : supplier ? "Guardar cambios" : "Crear proveedor"}</Button>
+        <Button size="lg" className="w-full" pending={pending} pendingText={supplier ? "Guardando…" : "Creando…"}>{supplier ? "Guardar cambios" : "Crear proveedor"}</Button>
       </form>
     </Sheet>
   );

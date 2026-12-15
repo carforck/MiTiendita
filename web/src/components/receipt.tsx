@@ -9,6 +9,7 @@ import clsx from "clsx";
 import { Check, Download, Image as ImageIcon, MessageCircle, Pencil, Printer, Share2, X } from "lucide-react";
 import { uuid } from "@/lib/uuid";
 import { Button, Input } from "@/components/ui";
+import { toast } from "@/components/toast";
 import { formatMoney } from "@/domain/money";
 import { normalizePhone } from "@/domain/customers";
 import { STORE_NAME, VENDOR, formatPhone, waNumber } from "@/lib/brand";
@@ -241,6 +242,7 @@ export function WhatsAppSend({ r, customer, direct }: { r: ReceiptData; customer
         setError(`No se guardó el número: ${f?.phone ?? f?.name ?? res.message}`);
       } else {
         setStatus((s) => s && { ...s, text: `${s.text} ${res.data.created ? `Registramos a ${res.data.name}` : "Guardamos el número"} para la próxima compra.` });
+        toast.success(res.data.created ? `Cliente ${res.data.name} registrado` : "Número de WhatsApp guardado", { detail: `${formatPhone(digits)} · para la próxima compra` });
       }
     });
   }
@@ -249,17 +251,22 @@ export function WhatsAppSend({ r, customer, direct }: { r: ReceiptData; customer
   async function sendDirect() {
     if (!validate()) return;
     setSending(true); setStatus(null);
+    const id = toast.loading("Enviando factura por WhatsApp…", { detail: "Paso 1 de 2 · Preparando la imagen" });
     try {
       const img = blob.current ?? (blob.current = await ticketPng(r));
       const fd = new FormData();
       fd.set("saleId", String(r.saleId)); fd.set("phone", digits); fd.set("name", who);
       fd.set("image", img, `factura-${r.saleId}.png`);
+      toast.update(id, { message: "Enviando factura por WhatsApp…", detail: `Paso 2 de 2 · Enviando a ${who}` });
       const res = await sendInvoiceWhatsAppAction(fd);
-      if (!res.ok) { setError(res.message); return; }
+      // El error se explica dentro del panel, junto al número
+      if (!res.ok) { toast.dismiss(id); setError(res.message); return; }
+      toast.update(id, { tone: "success", message: `Factura #${r.saleId} enviada por WhatsApp`, detail: `${who} · ${formatPhone(digits)}` });
       setStatus({ tone: "ok", text: `✓ Factura enviada como imagen al WhatsApp de ${who} (${formatPhone(digits)}).` });
       setEditing(false);
       rememberPhone();
     } catch {
+      toast.dismiss(id);
       setError("No se pudo enviar. Revisa la conexión e intenta de nuevo.");
     } finally {
       setSending(false);
