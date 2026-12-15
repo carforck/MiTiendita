@@ -37,6 +37,10 @@
   --radius-card: 16px;
 }
 
+/* Alto de la barra superior del móvil (atrás/adelante); en tablet/escritorio no hay barra */
+:root { --app-top: 0px; }
+@media (max-width: 767px) { :root { --app-top: calc(3rem + env(safe-area-inset-top)); } }
+
 html { -webkit-tap-highlight-color: transparent; }
 body {
   background: var(--bg);

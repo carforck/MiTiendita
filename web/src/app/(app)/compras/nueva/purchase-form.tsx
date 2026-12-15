@@ -216,7 +216,7 @@ function ProductPicker({ products, added, onPick, onClose }: { products: Product
   const list = f ? products.filter((p) => fold(p.name).includes(f) || p.code.toLowerCase().includes(f) || fold(p.category).includes(f)) : products;
   return (
     <Sheet title="Agregar producto" subtitle="Si ya está en la compra, se suma una unidad a su línea." onClose={onClose} wide>
-      <div className="sticky top-0 z-10 bg-surface pb-3">
+      <div className="sticky top-[var(--app-top)] z-10 bg-surface pb-3">
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-3" />
           <Input

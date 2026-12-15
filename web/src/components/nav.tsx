@@ -1,13 +1,14 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import clsx from "clsx";
 import { BarChart3, Boxes, ClipboardList, Ellipsis, LayoutGrid, LogOut, Receipt, ReceiptText, ShieldCheck, ShoppingBag, Store, Truck, UserCog, Users, Wallet, X, CreditCard } from "lucide-react";
 import type { Permission, Role } from "@/domain/permissions";
 import { ROLE_LABEL, can } from "@/domain/permissions";
 import { devRoleAction, logoutAction } from "@/app/actions";
 import { tint, type Tint } from "@/components/icons";
+import { HistoryButtons, MobileTopBar, NavCoach, SwipeNav, useHistoryNav } from "@/components/nav-history";
 
 type Item = { href: string; label: string; icon: typeof LayoutGrid; color: Tint; perm?: Permission; tab?: boolean };
 /** Menú agrupado como Ajustes de macOS: de lo diario (vender) a lo administrativo. */
@@ -90,15 +91,20 @@ export function Nav({ user, devMode = false, badges }: { user: { name: string; r
   const hasMore = items.length > tabs.length;
   const moreActive = hasMore && !tabs.some((t) => active(t.href));
   const initials = user.name.split(" ").map((w) => w[0]).slice(0, 2).join("");
+  const history = useHistoryNav();
   return (
     <>
+      <MobileTopBar nav={history} right={devMode ? <DevRoleSelect role={user.role} /> : undefined} />
+      <SwipeNav nav={history} />
+      <NavCoach />
       {/* Barra lateral (tablet/escritorio) */}
       <aside className="no-print fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-line bg-[#fafafc]/90 px-3 py-5 backdrop-blur-xl md:flex">
-        <div className="mb-5 flex items-center gap-2.5 px-2">
+        <div className="mb-5 flex items-center gap-2.5 pl-2">
           <div className="grid size-9 place-items-center rounded-[11px] bg-gradient-to-b from-[#4cd964] to-[#1fa045] text-white shadow-sm shadow-[#34c759]/40">
             <Store className="size-[18px]" strokeWidth={2.2} />
           </div>
-          <div className="leading-tight"><div className="font-semibold tracking-tight">MiTiendita</div><div className="text-[11px] text-ink-2">Market de barrio</div></div>
+          <div className="min-w-0 flex-1 leading-tight"><div className="font-semibold tracking-tight">MiTiendita</div><div className="text-[11px] text-ink-2">Market de barrio</div></div>
+          <HistoryButtons nav={history} />
         </div>
         <nav className="-mx-1 flex-1 overflow-y-auto px-1" aria-label="Menú principal">
           <Groups groups={groups} active={active} badges={badges} />
@@ -117,8 +123,6 @@ export function Nav({ user, devMode = false, badges }: { user: { name: string; r
           </form>}
         </div>
       </aside>
-
-      {devMode && <div className="no-print fixed inset-x-3 top-2 z-40 md:hidden"><DevRoleSwitch role={user.role} compact /></div>}
 
       {/* Barra de pestañas (móvil, estilo iOS) */}
       <nav aria-label="Menú" className="no-print fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-glass pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden">
@@ -162,6 +166,20 @@ export function Nav({ user, devMode = false, badges }: { user: { name: string; r
 
 function Dot() {
   return <span className="absolute left-1/2 top-1.5 ml-2 size-2 rounded-full bg-danger" aria-hidden />;
+}
+
+/** Selector de rol compacto para la barra superior del móvil (modo prueba). */
+function DevRoleSelect({ role }: { role: Role }) {
+  const [pending, start] = useTransition();
+  return (
+    <select
+      value={role} disabled={pending} aria-label="Modo prueba: ver como"
+      onChange={(e) => { const r = e.target.value; start(() => devRoleAction(r)); }}
+      className="h-8 rounded-lg border border-warn/40 bg-warn/10 px-1.5 text-[12px] font-medium text-warn outline-none"
+    >
+      {(["admin", "cajero", "comprador"] as Role[]).map((r) => <option key={r} value={r}>{ROLE_LABEL[r].replace("Administrador", "Admin")}</option>)}
+    </select>
+  );
 }
 
 /** Selector de rol del modo prueba (AUTH_DISABLED=true). */
