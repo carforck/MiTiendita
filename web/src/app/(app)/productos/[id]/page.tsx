@@ -30,7 +30,7 @@ export default async function ProductoPage({ params }: PageProps<"/productos/[id
   const canAdjust = can(user.role, "stock.adjust");
 
   return (
-    <div className="mx-auto max-w-6xl p-4 pt-16 md:p-8">
+    <div className="mx-auto max-w-6xl p-4 pb-16 md:p-8 md:pb-24 lg:pb-8">
       <Link href="/productos" className="mb-3 inline-flex items-center gap-1 text-sm text-accent"><ChevronLeft className="size-4" /> Productos</Link>
       <div className="mb-6 flex items-center gap-4">
         <IconTile name={product.icon ?? cat?.icon ?? "package"} color={cat?.color ?? "gray"} size="lg" image={productImageUrl(product.id, product.imageAt)} />

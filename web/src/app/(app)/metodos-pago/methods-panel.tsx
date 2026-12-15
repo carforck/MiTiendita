@@ -23,7 +23,7 @@ export function MethodsPanel({ methods, header }: { methods: MethodItem[]; heade
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">{header}</div>
+        <div className="min-w-0 flex-1 basis-72">{header}</div>
         <Button className="mt-1" onClick={() => setDraft({ id: null, kind: "other", name: "", icon: "smartphone", channels: [], asksReference: true })}>
           <Plus className="size-4" /> Nuevo método
         </Button>
@@ -33,7 +33,7 @@ export function MethodsPanel({ methods, header }: { methods: MethodItem[]; heade
           {methods.map((x) => (
             <li key={x.id} className={clsx("flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-5", !x.active && "opacity-60")}>
               <IconTile name={x.icon} color={COLOR[x.icon] ?? "gray"} />
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 basis-48">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{x.name}</span>
                   {x.kind === "cash" && <Badge tone="ok">Da vuelto</Badge>}

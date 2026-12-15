@@ -15,3 +15,11 @@ export async function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
     return { ok: false, code: "generic", message: "Ocurrió un error inesperado. Intenta de nuevo." };
   }
 }
+
+/** ¿Violó un UNIQUE? Drizzle envuelve el error de Postgres en `cause`. */
+export function isUniqueViolation(e: unknown): boolean {
+  for (let x = e as { code?: string; cause?: unknown } | undefined, i = 0; x && i < 4; x = x.cause as typeof x, i++) {
+    if (x.code === "23505") return true;
+  }
+  return false;
+}

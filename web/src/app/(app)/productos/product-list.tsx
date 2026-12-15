@@ -7,7 +7,7 @@ import { ChevronRight, PackageSearch, ScanBarcode, Search } from "lucide-react";
 import { Badge, Card, Empty, Input } from "@/components/ui";
 import { IconTile } from "@/components/icons";
 import { formatMoney } from "@/domain/money";
-import { marginPct, matchesQuery, stockLevel } from "@/domain/products";
+import { marginPct, matchesQuery, sameCode, stockLevel } from "@/domain/products";
 import { AdjustButton } from "./adjust-button";
 
 export interface ListProduct {
@@ -40,7 +40,7 @@ export function ProductList({ products, categories, canAdjust }: { products: Lis
 
   // Lector de barras: si el código coincide exacto, abre el producto
   const onEnter = () => {
-    const exact = products.find((p) => p.code.toLowerCase() === query.trim().toLowerCase());
+    const exact = products.find((p) => sameCode(p.code, query));
     if (exact) router.push(`/productos/${exact.id}`);
   };
 

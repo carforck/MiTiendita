@@ -28,15 +28,17 @@ export default async function VentasPage() {
           <ul className="divide-y divide-line">
             {sales.map(({ s, seller }) => (
               <li key={s.id}>
-                <Link href={`/ventas/${s.id}`} className="flex items-center gap-4 px-5 py-3.5 transition hover:bg-surface-2">
-                  <div className="tabular w-14 text-sm font-medium text-ink-2">#{s.id}</div>
+                <Link href={`/ventas/${s.id}`} className="flex items-center gap-3 px-4 py-3.5 transition hover:bg-surface-2 md:gap-4 md:px-5">
+                  <div className="tabular w-12 shrink-0 text-sm font-medium text-ink-2 md:w-14">#{s.id}</div>
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-medium">{s.customerName}</div>
-                    <div className="text-xs text-ink-2">{formatDateTime(s.createdAt)}{all ? ` · ${seller}` : ""}</div>
+                    <div className="truncate text-xs text-ink-2">{formatDateTime(s.createdAt)}{all ? ` · ${seller}` : ""}</div>
                   </div>
-                  {s.status === "voided" && <Badge tone="danger">Anulada</Badge>}
-                  <div className={`tabular text-right font-semibold ${s.status === "voided" ? "text-ink-3 line-through" : ""}`}>{formatMoney(s.total)}</div>
-                  <ChevronRight className="size-4 text-ink-3" />
+                  <div className="shrink-0 text-right">
+                    <div className={`tabular font-semibold ${s.status === "voided" ? "text-ink-3 line-through" : ""}`}>{formatMoney(s.total)}</div>
+                    {s.status === "voided" && <Badge tone="danger">Anulada</Badge>}
+                  </div>
+                  <ChevronRight className="size-4 shrink-0 text-ink-3" />
                 </Link>
               </li>
             ))}

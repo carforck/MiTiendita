@@ -5,7 +5,7 @@ import { can } from "@/domain/permissions";
 import { changedFields, docBase, searchTerms, validateCustomer, type CustomerData, type CustomerInput } from "@/domain/customers";
 import { audit } from "./audit";
 import type { SessionUser } from "./auth";
-import { BizError } from "./errors";
+import { BizError, isUniqueViolation } from "./errors";
 
 export type CustomerRef = { id: number; name: string; docId: string | null };
 export interface CustomerStats {
@@ -138,7 +138,7 @@ async function onUniqueViolation<T>(fn: () => Promise<T>, docId: string | null):
   try {
     return await fn();
   } catch (e) {
-    if ((e as { code?: string })?.code === "23505" && docId) {
+    if (isUniqueViolation(e) && docId) {
       const [dup] = await db.select({ id: c.id, name: c.name, docId: c.docId }).from(c).where(eq(c.docId, docId));
       if (dup) throw duplicateError(dup);
     }

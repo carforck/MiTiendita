@@ -16,7 +16,7 @@ export default async function ProductosPage() {
   const active = products.filter((p) => p.active);
   const low = active.filter((p) => stockLevel(p.stock, p.minStock) !== "ok").length;
   return (
-    <div className="mx-auto max-w-6xl p-4 pt-16 md:p-8">
+    <div className="mx-auto max-w-6xl p-4 md:p-8">
       <PageHeader
         title="Productos"
         subtitle={`${active.length} activos · ${low} con stock bajo o agotado`}

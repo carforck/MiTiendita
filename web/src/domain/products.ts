@@ -41,18 +41,42 @@ export type ProductField = "code" | "name" | "categoryId" | "icon" | "price" | "
 export type FieldErrors = Partial<Record<ProductField, string>>;
 export type Validated<T> = { ok: true; value: T; warnings: string[] } | { ok: false; errors: FieldErrors };
 
-/** Código para lector de barras: sin espacios, letras/números/guion/punto, 1 a 40 caracteres. */
+/**
+ * REGLA DE CÓDIGOS (una sola para pistola, cámara, buscador, formulario y servidor):
+ * - Lo que identifica un código son solo sus LETRAS y DÍGITOS (A-Z, 0-9), sin distinguir mayúsculas.
+ * - Todo lo demás es separador visual y se ignora al comparar: espacios, guiones, puntos, barras,
+ *   guion bajo, comillas, etc. ("7702 001 040 107" = "7702-0010-40107" = "7702001040107";
+ *   " qr-prueba-001 " = "QR-PRUEBA-001"). Ningún símbolo de tienda (EAN, UPC, Code128 de góndola,
+ *   QR internos) usa esos caracteres para distinguir dos productos.
+ * - Las letras con tilde/ñ no existen en códigos de barras: se descartan como cualquier otro símbolo.
+ * Consecuencia: "A-1" y "A1" son el mismo código (no pueden registrarse los dos).
+ * En la base se guarda el código como se escribió (ver `cleanCode`) y se compara con esta clave;
+ * en SQL: regexp_replace(upper(code), '[^A-Z0-9]', '', 'g').
+ */
 export function normalizeCode(code: string): string {
-  return code.trim().toUpperCase();
+  return code.toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+/** Forma en que se GUARDA el código: recortado, en mayúsculas y sin espacios (conserva . _ - para mostrarlo como en la etiqueta). */
+export function cleanCode(code: string): string {
+  return code.trim().toUpperCase().replace(/\s+/g, "");
 }
 /**
- * ¿Es el mismo código? La cámara puede leer distinto lo que se registró a mano o con pistola:
- * mayúsculas/espacios, y un UPC-A (12 dígitos) es el mismo EAN-13 con un 0 delante.
+ * Claves con las que un código puede estar guardado: la normalizada y, si es un UPC-A (12 dígitos)
+ * o un EAN-13 que empieza por 0, también su equivalente (UPC-A = EAN-13 con un 0 delante).
  */
+export function codeKeys(code: string): string[] {
+  const n = normalizeCode(code);
+  if (/^\d{12}$/.test(n)) return [n, "0" + n];
+  if (/^0\d{12}$/.test(n)) return [n, n.slice(1)];
+  return n ? [n] : [];
+}
+/** ¿Es el mismo código? Compara normalizado (ver la regla arriba) y UPC-A = EAN-13 con 0 delante. */
 export function sameCode(a: string, b: string): boolean {
   const key = (c: string) => { const n = normalizeCode(c); return /^0\d{12}$/.test(n) ? n.slice(1) : n; };
-  return key(a) === key(b);
+  const ka = key(a);
+  return ka !== "" && ka === key(b);
 }
+/** Código guardado: empieza por letra o dígito; letras, dígitos, punto, guion o guion bajo (máx. 40). */
 export const CODE_RE = /^[A-Z0-9][A-Z0-9._-]{0,39}$/;
 
 /** Colapsa espacios repetidos y recorta. */
@@ -72,10 +96,10 @@ const isMoney = (c: Cents | null): c is Cents => c !== null && Number.isSafeInte
  */
 export function validateProduct(input: ProductInput, isIcon: (n: string) => boolean = isCatalogIcon): Validated<ProductInput> {
   const errors: FieldErrors = {};
-  const code = normalizeCode(input.code ?? "");
+  const code = cleanCode(input.code ?? "");
   const name = normalizeName(input.name ?? "");
   if (!code) errors.code = "Escribe el código o escanéalo.";
-  else if (!CODE_RE.test(code)) errors.code = "Solo letras, números, punto o guion, sin espacios (máx. 40).";
+  else if (!CODE_RE.test(code)) errors.code = "Solo letras, números, punto o guion (máx. 40).";
   if (name.length < 2) errors.name = "El nombre debe tener al menos 2 caracteres.";
   else if (name.length > 120) errors.name = "El nombre es muy largo (máx. 120).";
   if (!Number.isInteger(input.categoryId) || input.categoryId <= 0) errors.categoryId = "Elige una categoría.";
@@ -166,5 +190,11 @@ export function nameKey(name: string): string {
 export function matchesQuery(p: { name: string; code: string }, query: string): boolean {
   const q = nameKey(query);
   if (!q) return true;
-  return nameKey(p.name).includes(q) || p.code.toLowerCase().includes(q);
+  return nameKey(p.name).includes(q) || codeIncludes(p.code, query);
+}
+
+/** ¿El código contiene lo buscado? Ambos normalizados: "7702-001" encuentra "7702001040107". */
+export function codeIncludes(code: string, query: string): boolean {
+  const q = normalizeCode(query);
+  return q !== "" && normalizeCode(code).includes(q);
 }

@@ -1,12 +1,11 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireAction } from "@/server/auth";
 import { BizError, run } from "@/server/errors";
 import { removeProductImage, saveProductImage } from "@/server/product-images";
 import { productImageUrl } from "@/lib/images";
-import { createProduct, saveCategory, updateProduct, type CategoryPayload, type ProductPayload } from "@/server/products";
+import { codeMatches, createProduct, saveCategory, updateProduct, type CategoryPayload, type ProductPayload } from "@/server/products";
 
 export async function createProductAction(input: ProductPayload) {
   return run(async () => {
@@ -60,9 +59,10 @@ export async function removeProductImageAction(id: number) {
 export async function lookupCodeAction(code: string) {
   return run(async () => {
     await requireAction("product.manage");
-    const c = code.trim().toUpperCase();
-    if (!c || c.length > 40) return null;
-    const [p] = await db.select({ id: schema.products.id, name: schema.products.name }).from(schema.products).where(eq(schema.products.code, c));
+    // Compara normalizado: "7702 001-040.107" avisa si ya existe "7702001040107" (ver normalizeCode)
+    const c = code.trim();
+    if (!c || c.length > 60) return null;
+    const [p] = await db.select({ id: schema.products.id, name: schema.products.name }).from(schema.products).where(codeMatches(c)).limit(1);
     return p ?? null;
   });
 }

@@ -74,7 +74,7 @@ export default async function ClientePage({ params }: PageProps<"/clientes/[id]"
                   <Link href={`/ventas/${s.id}`} className="flex items-center gap-3 px-5 py-3 transition hover:bg-surface-2">
                     <div className="tabular w-12 shrink-0 text-sm font-medium text-ink-2">#{s.id}</div>
                     <div className="min-w-0 flex-1">
-                      <div className="text-sm">{formatDateTime(s.createdAt)}</div>
+                      <div className="truncate text-sm">{formatDateTime(s.createdAt)}</div>
                       <div className="truncate text-xs text-ink-2">
                         {s.items} {s.items === 1 ? "artículo" : "artículos"}{all ? ` · ${s.seller}` : ""}
                       </div>

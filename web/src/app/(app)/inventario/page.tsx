@@ -25,7 +25,7 @@ export default async function KardexPage() {
       <Card className="overflow-x-auto">
         <table className="tabular w-full text-sm">
           <thead className="text-left text-xs text-ink-2"><tr className="border-b border-line">
-            <th className="px-5 py-3 font-medium">Fecha</th><th className="px-3 py-3 font-medium">Producto</th><th className="px-3 py-3 font-medium">Tipo</th>
+            <th className="px-5 py-3 font-medium">Fecha</th><th className="min-w-36 px-3 py-3 font-medium">Producto</th><th className="px-3 py-3 font-medium">Tipo</th>
             <th className="px-3 py-3 text-right font-medium">Antes</th><th className="px-3 py-3 text-right font-medium">Cambio</th><th className="px-3 py-3 text-right font-medium">Después</th><th className="px-5 py-3 font-medium">Usuario · detalle</th>
           </tr></thead>
           <tbody className="divide-y divide-line">

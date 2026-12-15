@@ -31,7 +31,7 @@ export function UsersPanel({ users, meId, header }: { users: UserItem[]; meId: n
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">{header}</div>
+        <div className="min-w-0 flex-1 basis-72">{header}</div>
         <Button onClick={() => { setNotice(null); setMode({ kind: "create" }); }} aria-label="Nuevo usuario" className="mt-1">
           <Plus className="size-4" /> Nuevo usuario
         </Button>

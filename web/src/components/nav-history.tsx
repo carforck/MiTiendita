@@ -244,7 +244,7 @@ export function NavCoach() {
   if (!show) return null;
   const close = () => { localStorage.setItem(TIP_KEY, "1"); setShow(null); };
   return (
-    <div role="status" className="no-print fixed inset-x-3 bottom-24 z-40 mx-auto max-w-sm rounded-2xl bg-ink/95 p-4 text-white shadow-2xl backdrop-blur md:bottom-6 md:left-64 md:right-auto md:mx-0">
+    <div role="status" className="no-print fixed inset-x-3 bottom-24 z-40 mx-auto max-w-sm rounded-2xl bg-ink/95 p-4 text-white shadow-2xl backdrop-blur md:bottom-6 md:left-[calc(var(--sb-w)+1.5rem)] md:right-auto md:mx-0">
       <button type="button" onClick={close} className="absolute right-2.5 top-2.5 rounded-full p-1 text-white/60 hover:text-white" aria-label="Cerrar guía"><X className="size-4" /></button>
       <div className="mb-1.5 flex items-center gap-2 text-sm font-semibold"><Hand className="size-4" /> Moverte por la app</div>
       {show === "touch" ? (

@@ -16,7 +16,7 @@ export function AdjustButton({ productId, name, stock }: { productId: number; na
           <div className="absolute inset-0 bg-black/30 backdrop-blur-sm" onClick={() => setOpen(false)} />
           <form
             role="dialog" aria-modal aria-labelledby={`adj-${productId}`}
-            className="relative w-full max-w-sm space-y-4 rounded-t-[24px] bg-surface p-6 shadow-2xl sm:rounded-[24px]"
+            className="relative max-h-[92dvh] w-full max-w-sm space-y-4 overflow-y-auto rounded-t-[24px] bg-surface p-6 shadow-2xl sm:rounded-[24px]"
             action={(fd) => start(async () => {
               const sign = fd.get("dir") === "out" ? -1 : 1;
               const r = await adjustStockAction(productId, sign * Math.abs(Number(fd.get("qty"))), String(fd.get("reason")));

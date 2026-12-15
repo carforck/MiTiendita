@@ -12,7 +12,7 @@ export default async function NuevoProductoPage() {
   const user = await requirePage("product.manage");
   const categories = await listCategories();
   return (
-    <div className="mx-auto max-w-6xl p-4 pt-16 md:p-8">
+    <div className="mx-auto max-w-6xl p-4 md:p-8">
       <Link href="/productos" className="mb-3 inline-flex items-center gap-1 text-sm text-accent"><ChevronLeft className="size-4" /> Productos</Link>
       <PageHeader title="Nuevo producto" subtitle="Escanea el código de barras o escríbelo. El stock inicial queda en el kardex." />
       <ProductForm

@@ -25,7 +25,7 @@ export function SaleActions({ saleId, canVoid, canReturn, lines, methods }: {
           <div className="absolute inset-0 bg-black/30 backdrop-blur-sm" onClick={close} />
           <form
             role="dialog" aria-modal aria-labelledby="dlg-title"
-            className="relative w-full max-w-md space-y-4 rounded-t-[24px] bg-surface p-6 shadow-2xl sm:rounded-[24px]"
+            className="relative max-h-[92dvh] w-full max-w-md space-y-4 overflow-y-auto rounded-t-[24px] bg-surface p-6 shadow-2xl sm:rounded-[24px]"
             action={(fd) => start(async () => {
               const reason = String(fd.get("reason") ?? "");
               const r = mode === "void"
@@ -43,8 +43,8 @@ export function SaleActions({ saleId, canVoid, canReturn, lines, methods }: {
                 <ul className="space-y-2">
                   {lines.filter((l) => l.pending > 0).map((l) => (
                     <li key={l.id} className="flex items-center justify-between gap-3 text-sm">
-                      <span className="flex-1">{l.name} <span className="text-ink-3">(máx {l.pending})</span></span>
-                      <Input type="number" min={0} max={l.pending} value={qty[l.id] ?? 0} onChange={(e) => setQty((q) => ({ ...q, [l.id]: Math.max(0, Math.min(l.pending, Number(e.target.value) || 0)) }))} className="tabular h-9 w-20 text-right" aria-label={`Cantidad a devolver de ${l.name}`} />
+                      <span className="min-w-0 flex-1">{l.name} <span className="text-ink-3">(máx {l.pending})</span></span>
+                      <Input type="number" min={0} max={l.pending} value={qty[l.id] ?? 0} onChange={(e) => setQty((q) => ({ ...q, [l.id]: Math.max(0, Math.min(l.pending, Number(e.target.value) || 0)) }))} className="tabular h-9 max-w-20 shrink-0 text-right" aria-label={`Cantidad a devolver de ${l.name}`} />
                     </li>
                   ))}
                 </ul>

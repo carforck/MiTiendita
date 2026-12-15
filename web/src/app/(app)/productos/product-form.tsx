@@ -6,7 +6,7 @@ import { AlertTriangle, CheckCircle2, Lock, ScanBarcode } from "lucide-react";
 import { Badge, Button, Card, Input, Label } from "@/components/ui";
 import { IconTile } from "@/components/icons";
 import { formatMoney, toCents } from "@/domain/money";
-import { marginPct, normalizeCode, priceWarnings, TAX_RATES, taxIncluded } from "@/domain/products";
+import { cleanCode, marginPct, priceWarnings, sameCode, TAX_RATES, taxIncluded } from "@/domain/products";
 import { IconPicker } from "./pickers";
 import { createProductAction, lookupCodeAction, removeProductImageAction, updateProductAction, uploadProductImageAction } from "./actions";
 import Link from "next/link";
@@ -49,7 +49,7 @@ export function ProductForm({ product, categories, canPrice, canAdjust }: {
   const [dupe, setDupe] = useState<{ id: number; name: string } | null>(null);
   // Avisa en el momento si el código ya es de otro producto (al escanear o al salir del campo)
   const checkCode = async (c: string) => {
-    if (!c.trim() || (product && c.trim().toUpperCase() === product.code)) return setDupe(null);
+    if (!c.trim() || (product && sameCode(c, product.code))) return setDupe(null);
     const r = await lookupCodeAction(c);
     setDupe(r.ok && r.data && r.data.id !== product?.id ? r.data : null);
   };
@@ -103,16 +103,16 @@ export function ProductForm({ product, categories, canPrice, canAdjust }: {
               <Label htmlFor="code">Código de barras</Label>
               <div className="relative">
                 <Input
-                  id="code" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} required maxLength={40} autoComplete="off" autoFocus={isNew}
+                  id="code" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} required maxLength={60} autoComplete="off" autoFocus={isNew}
                   // El lector de barras termina con Enter: pasamos al nombre en lugar de enviar
-                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); checkCode(code); document.getElementById("name")?.focus(); } }}
-                  onBlur={() => checkCode(code)}
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); setCode(cleanCode(code)); checkCode(code); document.getElementById("name")?.focus(); } }}
+                  onBlur={() => { setCode(cleanCode(code)); checkCode(code); }}
                   placeholder="Escanea o escribe" className="tabular pr-9" {...described("code")}
                 />
                 <button type="button" onClick={() => setScanning(true)} aria-label="Escanear con la cámara" title="Escanear con la cámara" className="absolute right-1 top-1/2 grid -translate-y-1/2 place-items-center rounded-lg p-1.5 text-accent hover:bg-accent-soft">
                   <ScanBarcode className="size-4" />
                 </button>
-                {scanning && <CameraScanner title="Código del producto" onClose={() => setScanning(false)} onDetected={(c) => { setScanning(false); setCode(normalizeCode(c)); checkCode(c); document.getElementById("name")?.focus(); }} />}
+                {scanning && <CameraScanner title="Código del producto" onClose={() => setScanning(false)} onDetected={(c) => { setScanning(false); setCode(cleanCode(c)); checkCode(c); document.getElementById("name")?.focus(); }} />}
               </div>
               {err("code")}
               {dupe && (
@@ -263,7 +263,7 @@ export function ProductForm({ product, categories, canPrice, canAdjust }: {
             {message.tone === "ok" ? <CheckCircle2 className="size-4" /> : <AlertTriangle className="size-4" />}{message.text}
           </p>
         )}
-        <div className="fixed inset-x-0 bottom-16 z-20 border-t border-line bg-glass p-3 backdrop-blur-xl md:bottom-0 md:pl-63 lg:static lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none">
+        <div className="fixed inset-x-0 bottom-16 z-20 border-t border-line bg-glass p-3 backdrop-blur-xl md:bottom-0 md:left-[var(--sb-w)] lg:static lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none">
           <Button size="lg" className="w-full" disabled={pending}>{pending ? "Guardando…" : isNew ? "Crear producto" : "Guardar cambios"}</Button>
         </div>
       </div>

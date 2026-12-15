@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  changedPriceFields, diff, marginPct, matchesQuery, nameKey, normalizeCode, sameCode, stockLevel, taxIncluded, validateCategory, validateInitialStock,
+  changedPriceFields, cleanCode, codeIncludes, codeKeys, diff, marginPct, matchesQuery, nameKey, normalizeCode, sameCode, stockLevel, taxIncluded, validateCategory, validateInitialStock,
   validateProduct, type ProductInput,
 } from "./products";
 
@@ -22,7 +22,7 @@ describe("validateProduct", () => {
   });
 
   it.each([
-    ["", "code"], ["77 01", "code"], ["-77", "code"], ["X".repeat(41), "code"], ["ñandú", "code"],
+    ["", "code"], ["7/701", "code"], ["-77", "code"], ["X".repeat(41), "code"], ["ñandú", "code"],
   ])("código %j inválido", (code, field) => {
     const r = validateProduct(base({ code }), isIcon);
     expect(r.ok === false && field in r.errors).toBe(true);
@@ -127,6 +127,41 @@ describe("categorías y búsqueda", () => {
     expect(matchesQuery(p, "  ")).toBe(true);
   });
   it("normaliza el código a mayúsculas", () => expect(normalizeCode(" abc ")).toBe("ABC"));
+  it("normaliza quitando espacios y separadores visuales", () => {
+    expect(normalizeCode("7702 001 040 107")).toBe("7702001040107");
+    expect(normalizeCode("7702-0010-40107")).toBe("7702001040107");
+    expect(normalizeCode(" qr-prueba-001 ")).toBe("QRPRUEBA001");
+    expect(normalizeCode("ABC.123")).toBe("ABC123");
+    expect(normalizeCode("77/02_00:1\t")).toBe("7702001");
+    expect(normalizeCode("ñ-é ")).toBe("");
+  });
+  it("mismo código aunque venga con espacios, guiones o puntos", () => {
+    expect(sameCode("7702001040107", "7702 001 040 107")).toBe(true);
+    expect(sameCode("7702001040107", "7702-0010-40107")).toBe(true);
+    expect(sameCode("QR-PRUEBA-001", " qr-prueba-001 ")).toBe(true);
+    expect(sameCode("QRPRUEBA001", "QR-PRUEBA-001")).toBe(true);
+    expect(sameCode("ABC123", "ABC.123")).toBe(true);
+    expect(sameCode("7702 001 040 107", "7702001040108")).toBe(false);
+    expect(sameCode("", " - ")).toBe(false); // vacío nunca coincide
+  });
+  it("claves para buscar en la base (UPC-A = EAN-13 con 0)", () => {
+    expect(codeKeys("7702-0010-40107")).toEqual(["7702001040107"]);
+    expect(codeKeys("012345 678905")).toEqual(["012345678905", "0012345678905"]);
+    expect(codeKeys("0012345678905")).toEqual(["0012345678905", "012345678905"]);
+    expect(codeKeys(" -. ")).toEqual([]);
+  });
+  it("guarda el código recortado, en mayúsculas y sin espacios", () => {
+    expect(cleanCode(" qr-prueba-001 ")).toBe("QR-PRUEBA-001");
+    expect(cleanCode("7702 001 040 107")).toBe("7702001040107");
+    // Los espacios ya no invalidan: se quitan al guardar
+    const r = validateProduct(base({ code: " 7702 001 040 107 " }), isIcon);
+    expect(r.ok && r.value.code).toBe("7702001040107");
+  });
+  it("búsqueda parcial por código normalizada", () => {
+    expect(codeIncludes("7702001040107", "7702-001")).toBe(true);
+    expect(codeIncludes("QR-PRUEBA-001", "prueba 001")).toBe(true);
+    expect(codeIncludes("7702001040107", "")).toBe(false);
+  });
   it("compara códigos leídos por cámara (mayúsculas, UPC-A = EAN-13 con 0)", () => {
     expect(sameCode("ABC-1", " abc-1 ")).toBe(true);
     expect(sameCode("0012345678905", "012345678905")).toBe(true);

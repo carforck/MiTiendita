@@ -1,10 +1,10 @@
 import "server-only";
-import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { db, schema, type Tx } from "@/db";
 import { can } from "@/domain/permissions";
 import { formatMoney, toCents, type Cents } from "@/domain/money";
 import {
-  changedPriceFields, diff, nameKey, validateCategory, validateInitialStock, validateProduct, type ProductInput,
+  changedPriceFields, codeKeys, diff, nameKey, validateCategory, validateInitialStock, validateProduct, type ProductInput,
 } from "@/domain/products";
 import { audit } from "./audit";
 import type { SessionUser } from "./auth";
@@ -48,11 +48,23 @@ async function assertCategory(tx: Tx, categoryId: number) {
   const [c] = await tx.select({ id: schema.categories.id }).from(schema.categories).where(eq(schema.categories.id, categoryId));
   if (!c) throw invalid({ categoryId: "La categoría no existe." });
 }
+/** Clave normalizada del código en SQL (misma regla que `normalizeCode` en domain/products). */
+const codeKeySql = sql<string>`regexp_replace(upper(${schema.products.code}), '[^A-Z0-9]', '', 'g')`;
+/**
+ * Condición "el producto tiene este código" comparando normalizado en los dos lados
+ * ("7702-0010-40107" encuentra "7702001040107"; UPC-A = EAN-13 con 0). Sin clave → no coincide nada.
+ */
+export function codeMatches(code: string) {
+  const keys = codeKeys(code);
+  return keys.length ? inArray(codeKeySql, keys) : sql`false`;
+}
+
 async function assertCodeFree(tx: Tx, code: string, exceptId?: number) {
   const [dup] = await tx
     .select({ id: schema.products.id, name: schema.products.name })
     .from(schema.products)
-    .where(exceptId ? and(eq(schema.products.code, code), ne(schema.products.id, exceptId)) : eq(schema.products.code, code));
+    .where(exceptId ? and(codeMatches(code), ne(schema.products.id, exceptId)) : codeMatches(code))
+    .limit(1);
   if (dup) throw invalid({ code: `El código ${code} ya es de “${dup.name}”.` });
 }
 
@@ -132,7 +144,7 @@ export async function updateProduct(user: SessionUser, id: number, p: ProductPay
         throw invalid(v.errors);
       }
       const after = v.value;
-      if (after.code !== cur.code) await assertCodeFree(tx, after.code, id);
+      if (after.code !== cur.code) await assertCodeFree(tx, after.code, id); // compara normalizado: no choca consigo mismo (exceptId)
       if (after.categoryId !== cur.categoryId) await assertCategory(tx, after.categoryId);
 
       const general = diff(before, after, GENERAL_KEYS);

@@ -14,7 +14,7 @@ import { checkoutAction } from "@/app/actions";
 import { Badge, Button, Input } from "@/components/ui";
 import { IconTile } from "@/components/icons";
 import { formatMoney, formatTyping, toCents } from "@/domain/money";
-import { sameCode } from "@/domain/products";
+import { codeIncludes, normalizeCode, sameCode } from "@/domain/products";
 import { MoneyInput } from "@/components/money-input";
 import { ReceiptDialog, type ReceiptCustomer, type ReceiptData } from "@/components/receipt";
 
@@ -66,8 +66,24 @@ export function Pos(props: {
   const tablet = useTabletMode();
 
   useEffect(() => {
-    if (checkoutId) localStorage.setItem(STORE_KEY, JSON.stringify({ lines, checkoutId, customerId }));
+    if (!checkoutId) return;
+    const next = JSON.stringify({ lines, checkoutId, customerId });
+    if (localStorage.getItem(STORE_KEY) !== next) localStorage.setItem(STORE_KEY, next);
   }, [lines, checkoutId, customerId]);
+
+  // Otra pestaña o vista (p. ej. Responsively) cambió el carrito: adoptarlo en vez de pisarlo con uno viejo
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== STORE_KEY) return;
+      try {
+        const s = JSON.parse(e.newValue ?? "null");
+        if (!s?.checkoutId) return;
+        setLines(s.lines ?? []); setCheckoutId(s.checkoutId); setCustomerId(s.customerId ?? null);
+      } catch {}
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -130,7 +146,7 @@ export function Pos(props: {
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return products.filter((p) => (cat === null || p.categoryId === cat) && (!q || p.name.toLowerCase().includes(q) || p.code.includes(q)));
+    return products.filter((p) => (cat === null || p.categoryId === cat) && (!q || p.name.toLowerCase().includes(q) || codeIncludes(p.code, q)));
   }, [products, query, cat]);
 
   const total = lines.reduce((s, l) => s + l.quantity * (byId.get(l.productId)?.price ?? 0), 0);
@@ -155,9 +171,10 @@ export function Pos(props: {
     const q = mult ? mult[2].trim() : raw;
     if (sel >= 0 && filtered[sel] && !mult) { add(filtered[sel]); setQuery(""); setSel(-1); return; }
     if (products.some((p) => sameCode(p.code, q))) { onCode(q, qty); setQuery(""); return; }
-    const hits = mult ? products.filter((p) => p.name.toLowerCase().includes(q.toLowerCase()) || p.code.includes(q)) : filtered;
+    const hits = mult ? products.filter((p) => p.name.toLowerCase().includes(q.toLowerCase()) || codeIncludes(p.code, q)) : filtered;
     if (hits.length === 1) { add(hits[0], qty); setQuery(""); setSel(-1); return; }
-    if (/^\d{6,}$/.test(q)) { onCode(q, qty); setQuery(""); return; }
+    // Parece un código (pistola o tecleado, con o sin espacios/guiones/puntos) y no existe: avisa en vez de quedarse callado
+    if (/^[\d\s.\-/]{6,}$/.test(q) && normalizeCode(q).length >= 6) { onCode(q, qty); setQuery(""); return; }
     if (hits.length > 1 && sel < 0) moveSel(0); // varias coincidencias: elige con las flechas
   };
 
@@ -202,8 +219,8 @@ export function Pos(props: {
   );
 
   return (
-    <div className="flex h-[calc(100dvh-var(--app-top)-6rem)] flex-col md:h-dvh lg:flex-row">
-      <section className="flex min-w-0 flex-1 flex-col">
+    <div className="flex h-[calc(100dvh-var(--app-top)-6rem)] min-h-0 flex-col overflow-hidden md:h-dvh lg:flex-row">
+      <section className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-10 space-y-3 border-b border-line bg-glass px-4 pb-3 pt-4 backdrop-blur-xl md:px-6 md:pt-6">
           {!props.cashOpen && (
             <div className="flex items-center justify-between gap-3 rounded-xl bg-warn/12 px-4 py-2.5 text-sm text-warn">
@@ -236,7 +253,7 @@ export function Pos(props: {
               value={query}
               onChange={(e) => { setQuery(e.target.value); setSel(-1); }}
               onKeyDown={onSearchKey}
-              placeholder="Buscar o escanear  ·  3*código = 3 unidades  ·  F1 atajos"
+              placeholder="Buscar o escanear  ·  F1 atajos"
               className={clsx("pl-9 pr-10", tablet ? "h-14 rounded-2xl text-[17px]" : "h-11 text-[15px]")}
               autoFocus
               aria-label="Buscar producto"
@@ -255,7 +272,7 @@ export function Pos(props: {
           </div>
         </header>
 
-        <div ref={gridRef} className={clsx("grid flex-1 auto-rows-min gap-3 overflow-y-auto p-4 pb-28 md:p-6", tablet ? "grid-cols-[repeat(auto-fill,minmax(168px,1fr))] gap-4" : "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5")}>
+        <div ref={gridRef} className={clsx("grid flex-1 auto-rows-min gap-3 overflow-y-auto p-4 pb-28 md:p-6 md:pb-28 lg:pb-6", tablet ? "grid-cols-[repeat(auto-fill,minmax(168px,1fr))] gap-4" : "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5")}>
           {filtered.map((p, idx) => {
             const q = inCart(p.id);
             const out = p.stock - q <= 0;
@@ -290,7 +307,7 @@ export function Pos(props: {
       {/* Carrito: panel fijo en escritorio, hoja inferior en móvil */}
       <aside className="hidden w-[360px] shrink-0 border-l border-line bg-surface lg:flex xl:w-[380px]">{cart}</aside>
       {lines.length > 0 && (
-        <button onClick={() => setCartOpen(true)} className={clsx("fixed bottom-20 z-20 flex items-center justify-between rounded-2xl bg-accent px-5 text-white shadow-lg shadow-accent/30 md:bottom-6 md:left-[calc(var(--sb-w)+1.5rem)] lg:hidden", tablet ? "inset-x-4 h-16" : "inset-x-4 h-14")}>
+        <button onClick={() => setCartOpen(true)} className={clsx("hide-on-kb fixed bottom-20 z-20 flex items-center justify-between rounded-2xl bg-accent px-5 text-white shadow-lg shadow-accent/30 md:bottom-6 md:left-[calc(var(--sb-w)+1.5rem)] lg:hidden", tablet ? "inset-x-4 h-16" : "inset-x-4 h-14")}>
           <span className="flex items-center gap-2 font-medium"><ShoppingCart className="size-5" /> {count} {count === 1 ? "artículo" : "artículos"}</span>
           <span className="tabular text-lg font-semibold">{formatMoney(total)}</span>
         </button>

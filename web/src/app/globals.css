@@ -119,3 +119,6 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; }
   :root:not([data-sb="open"]) .sb-text { display: none; }
   :root:not([data-sb="open"]) .sb-only { display: revert; }
 }
+
+/* Teclado del celular abierto: lo fijo abajo (pestañas, barra del carrito) se esconde para no quedar flotando arriba */
+:root[data-kb="open"] .hide-on-kb { display: none !important; }

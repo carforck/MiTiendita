@@ -7,6 +7,7 @@ import { Badge, Button, Card, Empty, Input, Label } from "@/components/ui";
 import { IconTile } from "@/components/icons";
 import { formatMoney, formatTyping, toCents } from "@/domain/money";
 import { INVOICE_MIN_LEN, PURCHASE_MAX_QTY, buildPurchase, normalizeInvoiceRef, validQuantity, validUnitCost } from "@/domain/purchases";
+import { codeIncludes } from "@/domain/products";
 import { createPurchaseAction } from "../actions";
 import { Sheet } from "@/components/sheet";
 import { SupplierDialog, type SupplierRow } from "../supplier-form";
@@ -213,10 +214,10 @@ export function PurchaseForm({ suppliers: initialSuppliers, products }: { suppli
 function ProductPicker({ products, added, onPick, onClose }: { products: ProductOption[]; added: Set<number>; onPick: (p: ProductOption) => void; onClose: () => void }) {
   const [q, setQ] = useState("");
   const f = fold(q.trim());
-  const list = f ? products.filter((p) => fold(p.name).includes(f) || p.code.toLowerCase().includes(f) || fold(p.category).includes(f)) : products;
+  const list = f ? products.filter((p) => fold(p.name).includes(f) || codeIncludes(p.code, q) || fold(p.category).includes(f)) : products;
   return (
     <Sheet title="Agregar producto" subtitle="Si ya está en la compra, se suma una unidad a su línea." onClose={onClose} wide>
-      <div className="sticky top-[var(--app-top)] z-10 bg-surface pb-3">
+      <div className="sticky top-0 z-10 bg-surface pb-3">
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-3" />
           <Input

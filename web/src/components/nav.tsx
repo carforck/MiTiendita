@@ -1,9 +1,9 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import clsx from "clsx";
-import { PanelLeftClose, PanelLeftOpen, BarChart3, Boxes, ClipboardList, Ellipsis, LayoutGrid, LogOut, Receipt, ReceiptText, ShieldCheck, ShoppingBag, Store, Truck, UserCog, Users, Wallet, X, CreditCard } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, UserRound, BarChart3, Boxes, ClipboardList, Ellipsis, LayoutGrid, LogOut, Receipt, ReceiptText, ShieldCheck, ShoppingBag, Store, Truck, UserCog, Users, Wallet, X, CreditCard } from "lucide-react";
 import type { Permission, Role } from "@/domain/permissions";
 import { ROLE_LABEL, can } from "@/domain/permissions";
 import { devRoleAction, logoutAction } from "@/app/actions";
@@ -96,14 +96,12 @@ export function Nav({ user, devMode = false, badges }: { user: { name: string; r
   const moreActive = hasMore && !tabs.some((t) => active(t.href));
   const initials = user.name.split(" ").map((w) => w[0]).slice(0, 2).join("");
   const history = useHistoryNav();
+  useKeyboardFlag();
   return (
     <>
       <MobileTopBar nav={history} right={<>
         {devMode && <DevRoleSelect role={user.role} />}
-        <Link href="/perfil" aria-label={`Mi perfil: ${user.name}`} aria-current={path === "/perfil" ? "page" : undefined}
-          className={clsx("grid size-8 place-items-center rounded-full text-[11px] font-semibold", path === "/perfil" ? "bg-accent text-white" : "bg-accent-soft text-accent")}>
-          {initials}
-        </Link>
+        <AccountMenu name={user.name} role={user.role} initials={initials} active={path === "/perfil"} canLogout={!devMode} />
       </>} />
       <SwipeNav nav={history} />
       <NavCoach />
@@ -139,7 +137,7 @@ export function Nav({ user, devMode = false, badges }: { user: { name: string; r
       </aside>
 
       {/* Barra de pestañas (móvil, estilo iOS) */}
-      <nav aria-label="Menú" className="no-print fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-glass pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden">
+      <nav aria-label="Menú" className="hide-on-kb no-print fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-glass pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden">
         {tabs.map(({ href, label, icon: Icon }) => (
           <Link key={href} href={href} aria-current={active(href) ? "page" : undefined} className={clsx("relative flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] font-medium", active(href) ? "text-accent" : "text-ink-2")}>
             {!!badges?.[href] && <Dot />}
@@ -175,6 +173,56 @@ export function Nav({ user, devMode = false, badges }: { user: { name: string; r
         </div>
       )}
     </>
+  );
+}
+
+/** Marca <html data-kb="open"> mientras el teclado en pantalla del celular está abierto. */
+function useKeyboardFlag() {
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const check = () => {
+      const open = window.innerHeight - vv.height > 150 && matchMedia("(max-width: 1023px)").matches;
+      if (open) document.documentElement.dataset.kb = "open"; else delete document.documentElement.dataset.kb;
+    };
+    vv.addEventListener("resize", check); check();
+    return () => { vv.removeEventListener("resize", check); delete document.documentElement.dataset.kb; };
+  }, []);
+}
+
+/** Círculo con iniciales (móvil): menú con Mi perfil y Cerrar sesión. */
+function AccountMenu({ name, role, initials, active, canLogout }: { name: string; role: Role; initials: string; active: boolean; canLogout: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} aria-label={`Mi cuenta: ${name}`}
+        className={clsx("grid size-8 place-items-center rounded-full text-[11px] font-semibold", active || open ? "bg-accent text-white" : "bg-accent-soft text-accent")}>
+        {initials}
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} aria-hidden />
+          <div role="menu" className="absolute right-0 top-10 z-50 w-60 overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl">
+            <div className="border-b border-line px-4 py-3">
+              <div className="truncate text-sm font-semibold">{name}</div>
+              <div className="text-xs text-ink-2">{ROLE_LABEL[role]}</div>
+            </div>
+            <Link role="menuitem" href="/perfil" onClick={() => setOpen(false)} className="flex items-center gap-3 px-4 py-3 text-[15px] active:bg-surface-2">
+              <UserRound className="size-[18px] text-accent" /> Mi perfil
+            </Link>
+            {canLogout ? (
+              <form action={logoutAction} className="border-t border-line">
+                <button role="menuitem" className="flex w-full items-center gap-3 px-4 py-3 text-[15px] text-danger active:bg-surface-2">
+                  <LogOut className="size-[18px]" /> Cerrar sesión
+                </button>
+              </form>
+            ) : (
+              <p className="border-t border-line px-4 py-3 text-xs text-ink-2">Modo prueba: cambia de rol con el selector.</p>
+            )}
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 

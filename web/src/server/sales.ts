@@ -10,7 +10,7 @@ import { formatMoney, type Cents } from "@/domain/money";
 import { audit } from "./audit";
 import type { SessionUser } from "./auth";
 import { openSessionOf } from "./cash";
-import { BizError } from "./errors";
+import { BizError, isUniqueViolation } from "./errors";
 import { moveStock } from "./stock";
 
 export interface CheckoutInput {
@@ -147,7 +147,7 @@ export async function checkout(user: SessionUser, input: CheckoutInput): Promise
     });
   } catch (e) {
     // Doble clic / segunda pestaña: otro envío ganó la carrera en el UNIQUE(checkout_id)
-    if ((e as { code?: string })?.code === "23505") {
+    if (isUniqueViolation(e)) {
       const prev = await replay(db, input.checkoutId, user);
       if (prev) return prev;
     }
@@ -245,7 +245,7 @@ export async function createReturn(user: SessionUser, input: ReturnInput) {
       return { returnId: ret.id, total: r.total, replayed: false };
     });
   } catch (e) {
-    if ((e as { code?: string })?.code === "23505") {
+    if (isUniqueViolation(e)) {
       const [dup] = await db.select().from(schema.saleReturns).where(eq(schema.saleReturns.token, input.token));
       if (dup) return { returnId: dup.id, total: dup.total, replayed: true };
     }
