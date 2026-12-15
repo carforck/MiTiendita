@@ -6,7 +6,7 @@ import { AlertTriangle, CheckCircle2, Lock, ScanBarcode } from "lucide-react";
 import { Badge, Button, Card, Input, Label } from "@/components/ui";
 import { IconTile } from "@/components/icons";
 import { formatMoney, toCents } from "@/domain/money";
-import { marginPct, priceWarnings, TAX_RATES, taxIncluded } from "@/domain/products";
+import { marginPct, normalizeCode, priceWarnings, TAX_RATES, taxIncluded } from "@/domain/products";
 import { IconPicker } from "./pickers";
 import { createProductAction, lookupCodeAction, removeProductImageAction, updateProductAction, uploadProductImageAction } from "./actions";
 import Link from "next/link";
@@ -112,7 +112,7 @@ export function ProductForm({ product, categories, canPrice, canAdjust }: {
                 <button type="button" onClick={() => setScanning(true)} aria-label="Escanear con la cámara" title="Escanear con la cámara" className="absolute right-1 top-1/2 grid -translate-y-1/2 place-items-center rounded-lg p-1.5 text-accent hover:bg-accent-soft">
                   <ScanBarcode className="size-4" />
                 </button>
-                {scanning && <CameraScanner title="Código del producto" onClose={() => setScanning(false)} onDetected={(c) => { setScanning(false); setCode(c.toUpperCase()); checkCode(c); document.getElementById("name")?.focus(); }} />}
+                {scanning && <CameraScanner title="Código del producto" onClose={() => setScanning(false)} onDetected={(c) => { setScanning(false); setCode(normalizeCode(c)); checkCode(c); document.getElementById("name")?.focus(); }} />}
               </div>
               {err("code")}
               {dupe && (

@@ -45,6 +45,14 @@ export type Validated<T> = { ok: true; value: T; warnings: string[] } | { ok: fa
 export function normalizeCode(code: string): string {
   return code.trim().toUpperCase();
 }
+/**
+ * ¿Es el mismo código? La cámara puede leer distinto lo que se registró a mano o con pistola:
+ * mayúsculas/espacios, y un UPC-A (12 dígitos) es el mismo EAN-13 con un 0 delante.
+ */
+export function sameCode(a: string, b: string): boolean {
+  const key = (c: string) => { const n = normalizeCode(c); return /^0\d{12}$/.test(n) ? n.slice(1) : n; };
+  return key(a) === key(b);
+}
 export const CODE_RE = /^[A-Z0-9][A-Z0-9._-]{0,39}$/;
 
 /** Colapsa espacios repetidos y recorta. */

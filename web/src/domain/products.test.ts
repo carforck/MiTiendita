@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  changedPriceFields, diff, marginPct, matchesQuery, nameKey, normalizeCode, stockLevel, taxIncluded, validateCategory, validateInitialStock,
+  changedPriceFields, diff, marginPct, matchesQuery, nameKey, normalizeCode, sameCode, stockLevel, taxIncluded, validateCategory, validateInitialStock,
   validateProduct, type ProductInput,
 } from "./products";
 
@@ -127,4 +127,9 @@ describe("categorías y búsqueda", () => {
     expect(matchesQuery(p, "  ")).toBe(true);
   });
   it("normaliza el código a mayúsculas", () => expect(normalizeCode(" abc ")).toBe("ABC"));
+  it("compara códigos leídos por cámara (mayúsculas, UPC-A = EAN-13 con 0)", () => {
+    expect(sameCode("ABC-1", " abc-1 ")).toBe(true);
+    expect(sameCode("0012345678905", "012345678905")).toBe(true);
+    expect(sameCode("7701001", "77010010")).toBe(false);
+  });
 });

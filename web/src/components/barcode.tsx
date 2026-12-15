@@ -1,9 +1,11 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Camera, Flashlight, X } from "lucide-react";
 import { Button, Input } from "@/components/ui";
 
-// Formatos de tienda. Se excluyen UPC-E e ITF: con el código inclinado dan lecturas falsas.
+// Formatos de tienda. Se leen las BARRAS (o los módulos del QR), no los números impresos debajo.
+// Se excluyen UPC-E e ITF: con el código inclinado dan lecturas falsas.
 const FORMATS = ["ean_13", "ean_8", "upc_a", "code_128", "qr_code"] as const;
 type Detector = { detect: (src: HTMLVideoElement) => Promise<{ rawValue: string }[]> };
 
@@ -19,10 +21,12 @@ async function makeDetector(): Promise<Detector> {
   return new BarcodeDetector({ formats: [...FORMATS] }) as unknown as Detector;
 }
 
-/** Pitido corto de confirmación (sin archivos de audio). */
+/** Pitido corto de confirmación (sin archivos de audio). Un solo AudioContext: iOS limita cuántos se crean. */
+let audio: AudioContext | null = null;
 export function beep(ok = true) {
   try {
-    const ctx = new AudioContext();
+    const ctx = (audio ??= new AudioContext());
+    if (ctx.state === "suspended") void ctx.resume();
     const o = ctx.createOscillator(), g = ctx.createGain();
     o.frequency.value = ok ? 1250 : 320;
     g.gain.value = 0.08;
@@ -41,6 +45,8 @@ const PREC_KEY = "mt-scan-precision";
  * localhost o HTTPS. Lee en TODO el cuadro de la cámara (la línea recorre de arriba abajo para indicarlo),
  * con resolución alta, enfoque continuo, linterna y zoom si el equipo los tiene.
  * Precisión "segura": exige dos lecturas iguales seguidas (evita lecturas falsas con poca luz).
+ * Un código que `accept` rechaza no se pierde: se puede tocar para usarlo y, si se sigue leyendo
+ * igual (3 lecturas), se entrega solo; el llamador decide qué hacer con él.
  */
 export function CameraScanner({ onDetected, onClose, title = "Escanear código", accept }: {
   onDetected: (code: string) => void; onClose: () => void; title?: string;
@@ -62,6 +68,13 @@ export function CameraScanner({ onDetected, onClose, title = "Escanear código",
   const [torch, setTorch] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [seen, setSeen] = useState<string | null>(null);
+  const finished = useRef(false);
+  // Entrega el código una sola vez (la cámara, el toque o el campo manual pueden llegar casi juntos)
+  const finish = (code: string) => {
+    if (finished.current) return;
+    finished.current = true;
+    done.current(code);
+  };
 
   useEffect(() => {
     let stream: MediaStream | null = null;
@@ -86,7 +99,7 @@ export function CameraScanner({ onDetected, onClose, title = "Escanear código",
         video.current!.srcObject = stream;
         await video.current!.play();
         const detector = await makeDetector();
-        let last = "";
+        let last = "", times = 0;
         // Códigos de barras inclinados: algunos cuadros se leen girados (los QR no lo necesitan)
         const angles = [0, 22, 0, -22, 0, 45, 0, -45];
         const canvas = document.createElement("canvas");
@@ -111,15 +124,17 @@ export function CameraScanner({ onDetected, onClose, title = "Escanear código",
           if (stopped) return;
           try {
             const hits = await (detector.detect as (s: HTMLVideoElement | HTMLCanvasElement) => Promise<{ rawValue: string }[]>)(source(angles[frame++ % angles.length]));
+            if (stopped || finished.current) return; // se cerró mientras se analizaba el cuadro
             const code = hits.find((h) => h.rawValue?.trim())?.rawValue.trim();
             if (code) {
+              times = code === last ? times + 1 : 1;
+              last = code;
               setSeen(code);
               const why = check.current?.(code) ?? null;
-              if (why) {
-                if (code !== last) { beep(false); setReject(why); }
-                last = code;
-              } else if (prec.current === "rapida" || code === last) { beep(); stopped = true; done.current(code); return; }
-              else last = code;
+              if (!why && (prec.current === "rapida" || times >= 2)) { beep(); stopped = true; finish(code); return; }
+              if (why && times >= 3) { stopped = true; finish(code); return; } // leído igual varias veces: es real, aunque no esté registrado
+              if (why && times === 1) { beep(false); setReject(why); }
+              if (!why) setReject(null);
             }
           } catch {}
           timer = setTimeout(tick, 70);
@@ -135,13 +150,14 @@ export function CameraScanner({ onDetected, onClose, title = "Escanear código",
 
   const apply = (c: MediaTrackConstraintSet) => track?.applyConstraints({ advanced: [c] }).catch(() => {});
 
-  return (
+  // En un portal: fuera del <form> que lo abre (formularios anidados no son válidos) y de cualquier contenedor con transform
+  return createPortal(
     <div className="fixed inset-0 z-[60] flex items-end justify-center sm:items-center">
       <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={onClose} />
       <div role="dialog" aria-modal aria-label={title} className="relative w-full max-w-md overflow-hidden rounded-t-[24px] bg-surface shadow-2xl sm:rounded-[24px]">
         <div className="flex items-center justify-between px-5 pt-4">
           <h2 className="flex items-center gap-2 font-semibold"><Camera className="size-4" /> {title}</h2>
-          <button onClick={onClose} className="rounded-full bg-surface-2 p-1.5 text-ink-2" aria-label="Cerrar"><X className="size-4" /></button>
+          <button type="button" onClick={onClose} className="rounded-full bg-surface-2 p-1.5 text-ink-2" aria-label="Cerrar"><X className="size-4" /></button>
         </div>
         <div className="relative mx-5 mt-4 aspect-[3/4] overflow-hidden rounded-2xl bg-black sm:aspect-[4/3]">
           <video ref={video} playsInline muted className="size-full object-cover" />
@@ -153,9 +169,14 @@ export function CameraScanner({ onDetected, onClose, title = "Escanear código",
               ))}
               {/* Línea que barre de arriba abajo */}
               <span className="scan-sweep absolute inset-x-4 h-0.5 rounded-full bg-[#ff3b30] shadow-[0_0_14px_3px_rgb(255_59_48/0.55)]" />
-              {reject ? <span className="absolute inset-x-0 bottom-3 mx-auto w-fit max-w-[90%] rounded-full bg-[#ff3b30] px-3 py-1 text-center text-xs text-white">{reject} · sigue buscando…</span>
-                : seen && <span className="absolute inset-x-0 bottom-3 mx-auto w-fit rounded-full bg-black/60 px-3 py-1 text-xs text-white">{precision === "segura" ? "Confirmando " : "Leído "}{seen}</span>}
             </div>
+          )}
+          {/* Último código leído: tocarlo lo usa de inmediato (sin esperar la confirmación) */}
+          {!error && seen && (
+            <button type="button" onClick={() => { beep(); finish(seen); }}
+              className={`absolute inset-x-0 bottom-3 mx-auto w-fit max-w-[90%] rounded-full px-3 py-1.5 text-center text-xs font-medium text-white shadow ${reject ? "bg-[#ff3b30]" : "bg-black/70"}`}>
+              {reject ?? <>{precision === "segura" ? "Confirmando " : "Leído "}<span className="tabular">{seen}</span></>} · <u>Usar este código</u>
+            </button>
           )}
           {error && <div className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-white">{error}</div>}
           {!error && (caps.torch || caps.zoom) && (
@@ -184,12 +205,13 @@ export function CameraScanner({ onDetected, onClose, title = "Escanear código",
             ))}
           </div>
         </div>
-        <form className="flex gap-2 p-5" onSubmit={(e) => { e.preventDefault(); if (manual.trim()) done.current(manual.trim()); }}>
+        <form className="flex gap-2 p-5" onSubmit={(e) => { e.preventDefault(); if (manual.trim()) finish(manual.trim()); }}>
           <Input value={manual} onChange={(e) => setManual(e.target.value)} placeholder="…o escribe el código" inputMode="numeric" aria-label="Código manual" />
           <Button type="submit" variant="secondary">Usar</Button>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
