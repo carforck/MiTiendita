@@ -10,7 +10,7 @@ import type { dashboardRange, Range } from "@/server/reports";
 import { AlertList, buildAlerts, Hero, heroCurrent, HERO_LABEL, METHOD_COLOR } from "./mobile-dashboard";
 
 type Data = Awaited<ReturnType<typeof dashboardRange>>;
-type Series = { key: string; label: string; total: number; count: number; title?: string }[];
+type Series = { key: string; label: string; total: number; count: number; prev?: number; title?: string }[];
 
 const dayLong = new Intl.DateTimeFormat("es-CO", { weekday: "long", day: "numeric", month: "short", timeZone: "UTC" });
 

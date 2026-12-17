@@ -8,23 +8,31 @@ import { BannerSlides } from "./banner-slides";
  * atribución obligatoria). Recortadas a 1280×720 y pasadas a WebP (menos de 200 KB) en public/img/.
  * 1. Puesto de frutas en San Façon, Los Mártires (Bogotá), por Alexander Schimmeck (@alschim):
  *    https://unsplash.com/photos/market-stall-with-fresh-tropical-fruit-2zJhA9RSkys
- * 2. Puesto de barrio en CDMX (bebidas, mecato, dulces), por Roberto Carlos Román Don (@srcharls):
- *    https://unsplash.com/photos/a-store-with-lots-of-different-items-on-display-8RP6E7fFslo
+ * 2. Pasillo de minimercado con estantes de productos empacados y neveras al fondo, por Franki Chamaki (@franki):
+ *    https://unsplash.com/photos/grocery-store-aisle-with-stocked-shelves-ivfp_yxZuYQ
  * 3. Frutería "Bienvenidos · Jugos naturales" en Playa del Carmen (México), por Valérie Vaillancourt (@vsvaillancourt):
  *    https://unsplash.com/photos/a-fruit-stand-with-a-variety-of-fruits-on-display-ZJIVsh1bW1s
- * 4. Tienda de frutas y verduras, por Èric Teixidó (@teeixi22):
+ * 4. Neveras de bebidas y góndolas de autoservicio, por Adiptalk (@adiptaagung_w). Recortada para dejar
+ *    fuera el letrero de la cadena: https://unsplash.com/photos/a-grocery-store-filled-with-lots-of-food-and-drinks-ku-iy4fOVIQ
+ * 5. Tienda de frutas y verduras, por Èric Teixidó (@teeixi22):
  *    https://unsplash.com/photos/a-store-with-a-variety-of-fruits-and-vegetables-WAaxW94vwsw
+ * 6. Caja registradora de minimercado frente a la góndola de dulces, por Ty Feague (@tyfeague). Recortada y aclarada:
+ *    https://unsplash.com/photos/a-store-filled-with-lots-of-different-types-of-food-WA6GcN5JEo4
  */
 import fotoFrutas from "../../../../public/img/tienda-frutas-bogota.webp";
-import fotoBarrio from "../../../../public/img/tienda-barrio.webp";
+import fotoPasillo from "../../../../public/img/minimarket-pasillo.webp";
+import fotoNeveras from "../../../../public/img/minimarket-neveras.webp";
+import fotoCaja from "../../../../public/img/minimarket-caja.webp";
 import fotoBienvenidos from "../../../../public/img/tienda-bienvenidos.webp";
 import fotoFruteria from "../../../../public/img/tienda-fruteria.webp";
 
 const SLIDES = [
   { src: fotoFrutas, alt: "Puesto de frutas tropicales en una plaza de mercado de Bogotá", position: "50% 55%" },
-  { src: fotoBarrio, alt: "Tienda de barrio llena de bebidas, paquetes y dulces", position: "50% 45%" },
+  { src: fotoPasillo, alt: "Pasillo de un minimercado con estantes llenos de productos", position: "50% 60%", shade: true },
   { src: fotoBienvenidos, alt: "Frutería de barrio con un letrero de bienvenida y jugos naturales", position: "50% 60%" },
+  { src: fotoNeveras, alt: "Neveras de bebidas y góndolas de un autoservicio", position: "50% 40%" },
   { src: fotoFruteria, alt: "Estantes de madera con frutas y verduras", position: "50% 50%" },
+  { src: fotoCaja, alt: "Caja registradora de un minimercado", position: "50% 55%", shade: true },
 ];
 
 const TZ = "America/Bogota";
@@ -62,7 +70,8 @@ export function HomeBanner({ name, eyebrow, line, children }: { name: string; ey
             <h1 className="text-[28px] font-semibold leading-tight tracking-tight md:text-[34px]">{greeting()}, {name}</h1>
             <p className="text-[15px] text-white/90">{line}</p>
           </div>
-          <Clock variant="banner" className={clsx("shrink-0 sm:text-right", shadow)} />
+          {/* La hora va en una cápsula translúcida, como las islas: se lee sobre cualquier foto */}
+          <Clock variant="banner" className="w-fit shrink-0 rounded-2xl bg-black/50 px-3 py-1.5 ring-1 ring-white/15 backdrop-blur-xl sm:text-right" />
         </div>
         {children}
       </div>

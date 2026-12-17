@@ -11,7 +11,7 @@ import { formatMoney } from "@/lib/format";
 import type { dashboardRange, Range } from "@/server/reports";
 
 type Data = Awaited<ReturnType<typeof dashboardRange>>;
-type Series = { key: string; label: string; total: number; count: number; title?: string }[];
+type Series = { key: string; label: string; total: number; count: number; prev?: number; title?: string }[];
 
 export const HERO_LABEL: Record<Range, string> = { hoy: "Vendido hoy", "7d": "Vendido en 7 días", "30d": "Vendido en 30 días", mes: "Vendido este mes" };
 export const METHOD_COLOR: Record<string, keyof typeof TINT> = { Efectivo: "green", "Datáfono": "indigo", Transferencia: "teal" };
@@ -137,7 +137,7 @@ export function Hero({ label, value, prev, vs, count, series, current, hourly }:
         <span>{d === null ? "Sin datos para comparar" : vs} · {count.toLocaleString("es-CO")} {count === 1 ? "venta" : "ventas"}</span>
       </div>
       {/* Gráfica del período: hoy resaltado, promedio punteado y tooltip con monto y ventas */}
-      <HeroBars data={series} current={current} unitLabel={hourly ? "hora" : "día"} caption={`${label}: ventas netas ${hourly ? "por hora" : "por día"}`} />
+      <HeroBars data={series} current={current} unitLabel={hourly ? "hora" : "día"} prevLabel={hourly ? "Ayer" : "Período anterior"} caption={`${label}: ventas netas ${hourly ? "por hora" : "por día"}`} />
     </div>
   );
 }

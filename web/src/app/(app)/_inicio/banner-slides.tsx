@@ -13,7 +13,7 @@ const subscribeReduced = (cb: () => void) => { const m = matchMedia(reducedQuery
  * usuario pidió reducir el movimiento. Solo la primera foto se precarga; cada una de las demás se
  * monta cuando le falta un paso para aparecer. El contenido (saludo e islas) queda fijo encima.
  */
-export function BannerSlides({ slides, children }: { slides: { src: StaticImageData; alt: string; position?: string }[]; children: React.ReactNode }) {
+export function BannerSlides({ slides, children }: { slides: { src: StaticImageData; alt: string; position?: string; shade?: boolean }[]; children: React.ReactNode }) {
   const [idx, setIdx] = useState(0);
   const [paused, setPaused] = useState(false);
   const [mounted, setMounted] = useState(1); // cuántas fotos ya están montadas (en orden)
@@ -59,10 +59,15 @@ export function BannerSlides({ slides, children }: { slides: { src: StaticImageD
           className={clsx("-z-20 object-cover transition-opacity duration-1000 ease-out motion-reduce:transition-none", i === 0 && "banner-zoom", i === idx ? "opacity-100" : "opacity-0")}
           style={{ objectPosition: s.position ?? "50% 50%" }} />
       ))}
-      {/* Velo para que el texto y las islas se lean sobre cualquier foto: oscurece todo un poco, más arriba (saludo) y abajo (islas) */}
-      <div aria-hidden className="absolute inset-0 -z-10 bg-black/30" />
-      <div aria-hidden className="absolute inset-0 -z-10 bg-[linear-gradient(to_bottom,rgb(0_0_0/0.6),rgb(0_0_0/0.22)_50%,rgb(0_0_0/0.65))]" />
-      <div aria-hidden className="absolute inset-0 -z-10 hidden bg-[linear-gradient(to_right,rgb(0_0_0/0.4),transparent_65%)] md:block" />
+      {/* Fotos con zonas muy claras detrás del saludo: un refuerzo de sombra solo mientras están visibles */}
+      {slides.map((s, i) => s.shade && (
+        <div key={`shade-${i}`} aria-hidden className={clsx("absolute inset-0 -z-10 bg-[radial-gradient(ellipse_70%_90%_at_0%_0%,rgb(0_0_0/0.35),transparent_80%)] transition-opacity duration-1000 motion-reduce:transition-none", i === idx ? "opacity-100" : "opacity-0")} />
+      ))}
+      {/* Sombra solo donde hay texto: arriba a la izquierda (saludo), la franja de abajo (islas); la hora
+          lleva su propia cápsula. El resto de la foto queda luminosa. */}
+      <div aria-hidden className="absolute inset-0 -z-10 bg-[linear-gradient(to_top,rgb(0_0_0/0.5),rgb(0_0_0/0.18)_28%,transparent_45%)]" />
+      <div aria-hidden className="absolute inset-0 -z-10 bg-[linear-gradient(to_bottom,rgb(0_0_0/0.66),rgb(0_0_0/0.45)_34%,transparent_62%)] md:hidden" />
+      <div aria-hidden className="absolute inset-0 -z-10 hidden bg-[radial-gradient(ellipse_60%_105%_at_0%_0%,rgb(0_0_0/0.72),rgb(0_0_0/0.48)_48%,transparent_85%)] md:block" />
 
       {children}
 

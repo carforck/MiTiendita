@@ -149,6 +149,21 @@ export async function dashboardRange(userId: number | null, range: Range) {
     receivablesSummary(), // fiado: lo que deben los clientes hoy (no depende del período)
   ]);
 
+  // Serie del período anterior alineada con la actual (misma hora de ayer, o el día en la misma posición),
+  // ventas netas de devoluciones, para la comparación tenue de la gráfica.
+  const prevKey = (col: ReturnType<typeof sql>) => range === "hoy"
+    ? sql`extract(hour from ${local(col)})::int`
+    : sql`((${local(col)})::date - (${from}::date - ${days}::int))`;
+  const prevRows = await rows<{ k: number; total: number }>(sql`
+    select k, sum(t) as total from (
+      select ${prevKey(sql`s.created_at`)} as k, s.total as t from sales s
+      where s.status='completed' and s.created_at >= ${prevLo} and s.created_at < ${prevHi} and ${own}
+      union all
+      select ${prevKey(sql`r.created_at`)} as k, -r.total as t from sale_returns r join sales s on s.id=r.sale_id
+      where r.created_at >= ${prevLo} and r.created_at < ${prevHi} and ${own}
+    ) x group by k`);
+  const pBy = new Map(prevRows.map((r) => [n(r.k), n(r.total)]));
+
   // Fiado del período: lo que se vendió fiado (ventas vigentes) y lo que abonaron los clientes
   const [cp] = await rows<{ sold: number; paid: number; over: number }>(sql`
     select (select coalesce(sum(credit_amount),0) from sales where status='completed' and created_at >= ${curLo} and created_at < ${curHi}) as sold,
@@ -161,7 +176,10 @@ export async function dashboardRange(userId: number | null, range: Range) {
   const keys = range === "hoy"
     ? Array.from({ length: 17 }, (_, i) => String(i + 6))
     : Array.from({ length: days }, (_, i) => new Date(Date.parse(`${from}T00:00:00Z`) + i * 864e5).toISOString().slice(0, 10));
-  const series = keys.map((k) => ({ key: k, label: range === "hoy" ? hourLabel(Number(k)) : k, total: n(sBy.get(k)?.total) - (rBy.get(k) ?? 0), count: n(sBy.get(k)?.count) }));
+  const series = keys.map((k, i) => ({
+    key: k, label: range === "hoy" ? hourLabel(Number(k)) : k, total: n(sBy.get(k)?.total) - (rBy.get(k) ?? 0), count: n(sBy.get(k)?.count),
+    prev: pBy.get(range === "hoy" ? Number(k) : i) ?? 0,
+  }));
   const hBy = new Map(byHourRows.map((r) => [n(r.h), n(r.count)]));
   const byHour = Array.from({ length: 17 }, (_, i) => i + 6).map((h) => ({ key: String(h), label: hourLabel(h), total: (hBy.get(h) ?? 0) / days, count: hBy.get(h) ?? 0 }));
 
