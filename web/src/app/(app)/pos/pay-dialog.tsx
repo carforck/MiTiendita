@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import clsx from "clsx";
 import { Check, ChevronDown, Copy, Delete, Maximize2, X } from "lucide-react";
@@ -97,7 +97,20 @@ export function PayDialog({ total, methods: payMethods, canDiscount, canCredit =
       return next;
     });
   };
-  const typed = (id: number, v: string) => setAmount(id, toCents(formatTyping(v, 0)));
+  /** Al editar en medio del número el caret no salta al final cuando se reacomodan los puntos de miles (Safari/iOS). */
+  const caret = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (caret.current !== null && el && document.activeElement === el) { const c = Math.min(caret.current, el.value.length); el.setSelectionRange(c, c); }
+    caret.current = null;
+  });
+  const typed = (id: number, v: string, at = v.length) => {
+    const next = formatTyping(v, 0);
+    let digits = [...v.slice(0, at)].filter((c) => /\d/.test(c)).length, pos = 0;
+    while (pos < next.length && digits > 0) { if (/\d/.test(next[pos])) digits--; pos++; }
+    caret.current = pos;
+    setAmount(id, toCents(next));
+  };
   const shown = (id: number) => (tender[id] ? formatTyping(String(Math.round(tender[id] / 100)), 0) : "");
 
   /** Elegir método: datáfono/transferencia sin monto toman de una vez lo que falta (casi siempre se paga exacto). */
@@ -199,7 +212,7 @@ export function PayDialog({ total, methods: payMethods, canDiscount, canCredit =
       <div className="relative mt-1.5">
         <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-xl text-ink-3">$</span>
         <input
-          id="pay-amount" ref={inputRef} placeholder="0" value={shown(active)} onChange={(e) => typed(active, e.target.value)}
+          id="pay-amount" ref={inputRef} placeholder="0" value={shown(active)} onChange={(e) => typed(active, e.target.value, e.target.selectionStart ?? e.target.value.length)}
           className={clsx("tabular w-full rounded-2xl border border-line bg-surface-2 pl-9 pr-4 text-right font-semibold outline-none transition focus:border-accent focus:bg-surface focus:ring-4 focus:ring-accent-soft", tablet ? "h-16 text-[28px]" : "h-14 text-[24px]")}
           aria-label={am.kind === "credit" ? "Monto fiado" : `Monto en ${am.name}`} autoComplete="off" autoFocus={!tablet}
           inputMode={tablet ? "none" : "numeric"} enterKeyHint="done"
