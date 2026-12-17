@@ -2,13 +2,13 @@ import Link from "next/link";
 import clsx from "clsx";
 import { CalendarRange } from "lucide-react";
 import { requirePage } from "@/server/auth";
-import { Clock } from "@/components/clock";
-import { dashboardRange, lowStockCount, RANGES, type Range } from "@/server/reports";
+import { dashboardRange, lowStockCount, RANGES, todayGlance, type Range } from "@/server/reports";
 import { MobileDashboard } from "./_inicio/mobile-dashboard";
 import { DesktopDashboard } from "./_inicio/desktop-dashboard";
 import { BuyerHome, CashierHome } from "./_inicio/role-home";
+import { AdminBanner } from "./_inicio/admin-banner";
 import { can } from "@/domain/permissions";
-import { PageHeader } from "@/components/ui";
+import { AssistantButton } from "@/components/assistant";
 
 export const metadata = { title: "Inicio" };
 const dayShort = new Intl.DateTimeFormat("es-CO", { weekday: "short", timeZone: "UTC" });
@@ -21,7 +21,8 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
   if (!can(user.role, "report.view")) return can(user.role, "sale.create") ? <CashierHome user={user} /> : <BuyerHome user={user} />;
   const r = (await searchParams).r;
   const range: Range = RANGES.some((x) => x.id === r) ? (r as Range) : "7d";
-  const [d, lowCount] = await Promise.all([dashboardRange(can(user.role, "sale.view_all") ? null : user.id, range), lowStockCount()]);
+  const own = can(user.role, "sale.view_all") ? null : user.id;
+  const [d, lowCount, today] = await Promise.all([dashboardRange(own, range), lowStockCount(), todayGlance(own)]);
   const vs = range === "hoy" ? "vs ayer" : `vs ${d.days} días anteriores`;
   const avg = d.cur.count ? Math.round(d.cur.net / d.cur.count) : 0;
   const prevAvg = d.prev.count ? Math.round(d.prev.net / d.prev.count) : 0;
@@ -32,11 +33,11 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
 
   return (
     <div className="mx-auto max-w-6xl p-4 md:p-8">
-      <div className="hidden md:block"><PageHeader title="Resumen" subtitle={`Hola, ${user.name.split(" ")[0]}. Así va la tienda.`} actions={<Clock variant="hero" />} /></div>
-      <div className="mb-3 flex items-end justify-between gap-3 md:hidden">
-        <div><h1 className="text-[26px] font-semibold tracking-tight">Hola, {user.name.split(" ")[0]} 👋</h1><p className="text-sm text-ink-2">Así va la tienda.</p></div>
-        <Clock variant="compact" />
-      </div>
+      {/* Banner con foto de tienda: saludo, hora y las islas con lo de hoy */}
+      <div className="mb-4 md:mb-6"><AdminBanner name={user.name.split(" ")[0]} d={d} lowCount={lowCount} today={today} /></div>
+
+      {/* Ayudante: preguntas al negocio por texto o con el micrófono del teclado */}
+      <AssistantButton context="inicio" variant="bar" canExpense={can(user.role, "expense.create")} className="mb-4 md:mb-6" />
 
       {/* Filtro de período: una sola fila sobre todas las gráficas (en el celular queda fijo al hacer scroll) */}
       <div className="sticky top-[var(--app-top)] z-10 -mx-4 mb-4 flex flex-wrap items-center justify-between gap-3 bg-bg/85 px-4 py-2 backdrop-blur-xl md:static md:mx-0 md:bg-transparent md:p-0 md:backdrop-blur-none">

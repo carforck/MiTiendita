@@ -23,8 +23,9 @@ export const notifyShift = () => window.dispatchEvent(new Event("mt:shift"));
 function useShift() {
   const [s, setS] = useState<ShiftSummary | null | undefined>(undefined);
   const refresh = useCallback(async () => {
-    const r = await shiftSummaryAction();
-    if (r.ok) setS(r.data);
+    // Sin red o al salir de la página (Safari: "Load failed"): se deja el último dato y se reintenta en el próximo ciclo
+    const r = await shiftSummaryAction().catch(() => null);
+    if (r?.ok) setS(r.data);
   }, []);
   useEffect(() => {
     const go = () => { void refresh(); };

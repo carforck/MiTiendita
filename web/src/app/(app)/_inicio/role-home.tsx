@@ -1,7 +1,6 @@
 import Link from "next/link";
 import clsx from "clsx";
 import { Boxes, ChevronRight, CircleCheck, ClipboardList, PackagePlus, Receipt, ReceiptText, ShoppingBag, Truck, Users, Wallet, type LucideIcon } from "lucide-react";
-import { Clock } from "@/components/clock";
 import { IconTile, TINT } from "@/components/icons";
 import { Badge, Card } from "@/components/ui";
 import { formatDateTime, formatMoney, formatTime } from "@/lib/format";
@@ -9,6 +8,7 @@ import type { SessionUser } from "@/server/auth";
 import { myProfile } from "@/server/profile";
 import { listPurchases } from "@/server/purchases";
 import { lowStockAndCash, lowStockCount } from "@/server/reports";
+import { HomeBanner } from "./home-banner";
 
 /** Inicio del cajero: cómo va su turno y un acceso grande a Vender. */
 export async function CashierHome({ user }: { user: SessionUser }) {
@@ -103,16 +103,9 @@ export async function BuyerHome({ user }: { user: SessionUser }) {
   );
 }
 
+/** Saludo con la foto de la tienda, la fecha y la hora (el mismo banner del Resumen, sin las islas del admin). */
 function Greeting({ name, line }: { name: string; line: string }) {
-  return (
-    <div className="flex items-end justify-between gap-3">
-      <div>
-        <h1 className="text-[28px] font-semibold tracking-tight">Hola, {name} 👋</h1>
-        <p className="text-sm text-ink-2">{line}</p>
-      </div>
-      <Clock variant="compact" className="hidden sm:block" />
-    </div>
-  );
+  return <HomeBanner name={name} line={line} />;
 }
 
 function Stat({ label, value }: { label: string; value: string }) {

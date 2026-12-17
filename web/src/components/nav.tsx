@@ -85,7 +85,7 @@ function Groups({ groups, active, onPick, badges }: { groups: typeof GROUPS; act
   );
 }
 
-export function Nav({ user, devMode = false, badges }: { user: { name: string; role: Role }; devMode?: boolean; badges?: Badges }) {
+export function Nav({ user, devMode = false, badges, demoPin }: { user: { name: string; role: Role }; devMode?: boolean; badges?: Badges; demoPin?: string }) {
   const path = usePathname();
   const [more, setMore] = useState(false);
   const groups = GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => !i.perm || can(user.role, i.perm)) })).filter((g) => g.items.length);
@@ -106,7 +106,7 @@ export function Nav({ user, devMode = false, badges }: { user: { name: string; r
       </>} />
       <SwipeNav nav={history} />
       <NavCoach />
-      <LockScreen name={user.name} noPassword={devMode} />
+      <LockScreen name={user.name} noPassword={devMode} demoPin={demoPin} />
       {/* Barra lateral (tablet/escritorio) */}
       <aside className="no-print fixed inset-y-0 left-0 z-30 hidden w-[var(--sb-w)] flex-col overflow-hidden transition-[width] duration-200 border-r border-line bg-[#fafafc]/90 px-3 py-5 backdrop-blur-xl md:flex">
         <div className="mb-5 flex items-center gap-2.5 pl-1">

@@ -1,13 +1,13 @@
 import Link from "next/link";
 import clsx from "clsx";
 import {
-  ArrowDownRight, ArrowUpRight, Boxes, ChevronRight, HandCoins, CircleCheck, Hourglass, Minus, PackagePlus, Percent, Receipt,
+  ArrowDownRight, ArrowUpRight, Boxes, ChevronRight, CircleCheck, Hourglass, Minus, PackagePlus, Percent, Receipt,
   ReceiptText, ShoppingBag, ShoppingBasket, Truck, Wallet, type LucideIcon,
 } from "lucide-react";
 import { IconTile, TINT } from "@/components/icons";
-import { BarChart, Donut, ShareBars } from "@/components/charts";
+import { BarChart, Donut, HeroBars, ShareBars } from "@/components/charts";
 import { categoryLook } from "@/domain/expenses";
-import { formatMoney, formatTime } from "@/lib/format";
+import { formatMoney } from "@/lib/format";
 import type { dashboardRange, Range } from "@/server/reports";
 
 type Data = Awaited<ReturnType<typeof dashboardRange>>;
@@ -29,7 +29,7 @@ export function MobileDashboard({ d, range, series, vs, avg, prevAvg, lowCount }
 
   return (
     <div className="space-y-5">
-      <Hero label={HERO_LABEL[range]} value={d.cur.net} prev={d.prev.net} vs={vs} count={d.cur.count} series={series} />
+      <Hero label={HERO_LABEL[range]} value={d.cur.net} prev={d.prev.net} vs={vs} count={d.cur.count} series={series} current={heroCurrent(d)} hourly={range === "hoy"} />
 
       {/* Accesos rápidos, como en las apps de bancos */}
       <nav aria-label="Accesos rápidos" className="grid grid-cols-5 gap-1">
@@ -46,15 +46,6 @@ export function MobileDashboard({ d, range, series, vs, avg, prevAvg, lowCount }
         <Mini icon={Receipt} color="blue" label="Ventas" value={d.cur.count.toLocaleString("es-CO")} cur={d.cur.count} prev={d.prev.count} hint={range === "hoy" ? "transacciones" : `${(d.cur.count / d.days).toLocaleString("es-CO", { maximumFractionDigits: 1 })} por día`} />
         <Mini icon={ShoppingBasket} color="orange" label="Ticket promedio" value={formatMoney(avg)} cur={avg} prev={prevAvg} hint="por venta" />
       </div>
-      <Link href="/clientes?f=por-cobrar" className="flex items-center gap-3 rounded-2xl bg-surface p-4 shadow-sm ring-1 ring-line" data-testid="credit-card">
-        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#ff2d55] text-white"><HandCoins className="size-5" /></span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[13px] font-medium text-ink-2">Fiado por cobrar</span>
-          <span className="tabular block text-xl font-semibold tracking-tight">{formatMoney(d.credit.total)}</span>
-          <span className="block truncate text-xs text-ink-2">{d.credit.count} {d.credit.count === 1 ? "cliente" : "clientes"} · fiado {formatMoney(d.credit.sold)} · abonos {formatMoney(d.credit.paid)}</span>
-        </span>
-        <ChevronRight className="size-4 shrink-0 text-ink-3" />
-      </Link>
 
       <section aria-labelledby="atender">
         <h2 id="atender" className="mb-2 px-1 text-[13px] font-semibold uppercase tracking-wide text-ink-2">Para atender</h2>
@@ -105,14 +96,12 @@ export function MobileDashboard({ d, range, series, vs, avg, prevAvg, lowCount }
 }
 
 export type Alert = { href: string; icon: LucideIcon; color: keyof typeof TINT; title: string; detail: string };
-/** Lo que el dueño debería atender ahora: stock bajo, gastos por aprobar, pagos rechazados y cajas abiertas. */
+/** Lo que el dueño debería atender ahora: stock bajo, gastos por aprobar y pagos rechazados (la caja y el fiado van en las islas del banner). */
 export function buildAlerts(d: Data, lowCount: number): Alert[] {
   const alerts: Alert[] = [];
   if (lowCount) alerts.push({ href: "/productos", icon: Boxes, color: "amber", title: `${lowCount} ${lowCount === 1 ? "producto" : "productos"} con stock bajo`, detail: d.lowStock.slice(0, 2).map((p) => p.name).join(", ") + (lowCount > 2 ? "…" : "") });
-  if (d.receivables.count) alerts.push({ href: "/clientes?f=por-cobrar", icon: HandCoins, color: "pink", title: `Por cobrar: ${formatMoney(d.receivables.total)} en ${d.receivables.count} ${d.receivables.count === 1 ? "cliente" : "clientes"}`, detail: "Fiado pendiente · mira quién debe y cóbrale por WhatsApp" });
   if (d.expenses.pending.count) alerts.push({ href: "/gastos?f=pendientes", icon: Hourglass, color: "purple", title: `${d.expenses.pending.count} ${d.expenses.pending.count === 1 ? "gasto" : "gastos"} por aprobar`, detail: formatMoney(d.expenses.pending.total) });
   if (d.expenses.cur.supplierRejected) alerts.push({ href: "/gastos", icon: ReceiptText, color: "red", title: "Pagos rechazados por revisar", detail: `${formatMoney(d.expenses.cur.supplierRejected)} salieron de la caja` });
-  for (const c of d.openCash) alerts.push({ href: "/caja", icon: Wallet, color: "orange", title: `Caja de ${c.name.split(" ")[0]} abierta`, detail: `Desde las ${formatTime(c.openedAt)}` });
   return alerts;
 }
 
@@ -132,9 +121,12 @@ export function AlertList({ alerts }: { alerts: Alert[] }) {
   );
 }
 
-export function Hero({ label, value, prev, vs, count, series }: { label: string; value: number; prev: number; vs: string; count: number; series: Series }) {
+const hourBogota = new Intl.DateTimeFormat("en-US", { hour: "numeric", hourCycle: "h23", timeZone: "America/Bogota" });
+/** Barra a resaltar en la gráfica de la tarjeta verde: hoy (por día) o la hora actual (en "Hoy"). */
+export const heroCurrent = (d: Data) => (d.range === "hoy" ? String(Number(hourBogota.format(new Date()))) : d.to);
+
+export function Hero({ label, value, prev, vs, count, series, current, hourly }: { label: string; value: number; prev: number; vs: string; count: number; series: Series; current?: string; hourly?: boolean }) {
   const d = prev ? (value - prev) / Math.abs(prev) : null;
-  const max = Math.max(1, ...series.map((s) => s.total));
   const Icon = d === null || Math.abs(d) < 0.005 ? Minus : d > 0 ? ArrowUpRight : ArrowDownRight;
   return (
     <div className="relative overflow-hidden rounded-[24px] bg-gradient-to-br from-[#34c759] to-[#1a8f3c] p-5 text-white shadow-lg shadow-[#34c759]/25">
@@ -144,10 +136,8 @@ export function Hero({ label, value, prev, vs, count, series }: { label: string;
         {d !== null && <span className="inline-flex items-center gap-0.5 rounded-full bg-white/20 px-2 py-0.5 font-semibold"><Icon className="size-3.5" />{d > 0 ? "+" : d < 0 ? "−" : ""}{pct.format(Math.abs(d))}</span>}
         <span>{d === null ? "Sin datos para comparar" : vs} · {count.toLocaleString("es-CO")} {count === 1 ? "venta" : "ventas"}</span>
       </div>
-      {/* Mini gráfica del período */}
-      <div className="mt-4 flex h-12 items-end gap-[3px]" aria-hidden>
-        {series.map((s) => <span key={s.key} className="flex-1 rounded-t-[3px] bg-white/35" style={{ height: `${Math.max(4, (s.total / max) * 100)}%` }} />)}
-      </div>
+      {/* Gráfica del período: hoy resaltado, promedio punteado y tooltip con monto y ventas */}
+      <HeroBars data={series} current={current} unitLabel={hourly ? "hora" : "día"} caption={`${label}: ventas netas ${hourly ? "por hora" : "por día"}`} />
     </div>
   );
 }

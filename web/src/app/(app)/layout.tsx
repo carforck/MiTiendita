@@ -1,5 +1,6 @@
 import { Suspense } from "react";
-import { authDisabled, requirePage } from "@/server/auth";
+import { authDisabled, demoLogin, requirePage } from "@/server/auth";
+import { DEMO_PIN } from "@/domain/pin";
 import { Nav } from "@/components/nav";
 import { can } from "@/domain/permissions";
 import { pendingExpenseCount } from "@/server/expenses";
@@ -10,7 +11,7 @@ async function UserNav() {
   const user = await requirePage();
   // Distintivo de gastos pendientes por aprobar (solo para quien los revisa)
   const pending = can(user.role, "expense.review") ? await pendingExpenseCount() : 0;
-  return <Nav user={{ name: user.name, role: user.role }} devMode={authDisabled} badges={{ "/gastos": pending }} />;
+  return <Nav user={{ name: user.name, role: user.role }} devMode={authDisabled} demoPin={demoLogin ? DEMO_PIN : undefined} badges={{ "/gastos": pending }} />;
 }
 
 /** El marco se prerenderiza; la navegación (depende de la sesión) y la página llegan por streaming. */

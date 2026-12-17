@@ -5,7 +5,7 @@ import { requireAction } from "@/server/auth";
 import { BizError, run } from "@/server/errors";
 import { removeProductImage, saveProductImage } from "@/server/product-images";
 import { productImageUrl } from "@/lib/images";
-import { codeMatches, createProduct, saveCategory, updateProduct, type CategoryPayload, type ProductPayload } from "@/server/products";
+import { codeMatches, createProduct, saveCategory, saveProductAliases, updateProduct, type CategoryPayload, type ProductPayload } from "@/server/products";
 
 export async function createProductAction(input: ProductPayload) {
   return run(async () => {
@@ -64,5 +64,16 @@ export async function lookupCodeAction(code: string) {
     if (!c || c.length > 60) return null;
     const [p] = await db.select({ id: schema.products.id, name: schema.products.name }).from(schema.products).where(codeMatches(c)).limit(1);
     return p ?? null;
+  });
+}
+
+/** Alias para el Ayudante ("pan" → Pan tajado Bimbo). */
+export async function saveAliasesAction(id: number, aliases: string[]) {
+  return run(async () => {
+    const u = await requireAction("product.manage");
+    if (!Number.isInteger(id) || id <= 0) throw new BizError("invalid", "Producto no válido.");
+    const r = await saveProductAliases(u, id, aliases);
+    revalidatePath("/", "layout");
+    return r;
   });
 }

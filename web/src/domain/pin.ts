@@ -18,3 +18,6 @@ export function validatePin(raw: unknown): PinCheck {
  * No hay tabla de ajustes de la tienda todavía: es una constante (pendiente hacerlo configurable por el admin).
  */
 export const AUTO_LOCK_MINUTES = 5;
+
+/** PIN de los usuarios de demostración (solo se muestra con DEMO_LOGIN=true). Quitar con el modo demo. */
+export const DEMO_PIN = "2580";

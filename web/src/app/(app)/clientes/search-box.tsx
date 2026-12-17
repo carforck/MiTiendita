@@ -8,12 +8,14 @@ export function SearchBox({ initial }: { initial: string }) {
   const router = useRouter();
   const [q, setQ] = useState(initial);
   const [pending, start] = useTransition();
-  const first = useRef(true);
+  // Último término enviado: no navega si no cambió (ni al montar, ni con el doble efecto de StrictMode en desarrollo)
+  const sent = useRef(initial.trim());
 
   useEffect(() => {
-    if (first.current) { first.current = false; return; }
+    if (q.trim() === sent.current) return;
     const t = setTimeout(() => {
       const term = q.trim();
+      sent.current = term;
       start(() => router.replace(term ? `/clientes?q=${encodeURIComponent(term)}` : "/clientes", { scroll: false }));
     }, 250);
     return () => clearTimeout(t);

@@ -6,6 +6,7 @@ import { formatMoney, toCents, type Cents } from "@/domain/money";
 import {
   changedPriceFields, codeKeys, diff, nameKey, validateCategory, validateInitialStock, validateProduct, type ProductInput,
 } from "@/domain/products";
+import { validateAliases } from "@/domain/assistant/aliases";
 import { audit } from "./audit";
 import type { SessionUser } from "./auth";
 import { BizError } from "./errors";
@@ -239,4 +240,19 @@ export async function productMovements(id: number, limit = 30) {
     .where(eq(schema.stockMovements.productId, id))
     .orderBy(desc(schema.stockMovements.id))
     .limit(limit);
+}
+
+/** Alias del producto para el Ayudante ("pan", "pola"). Solo quien gestiona productos. */
+export async function saveProductAliases(user: SessionUser, id: number, input: unknown) {
+  if (!can(user.role, "product.manage")) throw new BizError("forbidden", "No tienes permiso para gestionar productos.");
+  const v = validateAliases(input);
+  if (!v.ok) throw new BizError("invalid", v.error);
+  return db.transaction(async (tx) => {
+    const [cur] = await tx.select({ name: schema.products.name, aliases: schema.products.aliases }).from(schema.products).where(eq(schema.products.id, id)).for("update");
+    if (!cur) throw new BizError("not_found", "Producto no encontrado.");
+    if (cur.aliases.join("|") === v.value.join("|")) return { aliases: v.value };
+    await tx.update(schema.products).set({ aliases: v.value, updatedAt: sql`now()` }).where(eq(schema.products.id, id));
+    await audit(tx, user, "update", "product", id, `Cambió los alias de ${cur.name}: ${v.value.length ? v.value.join(", ") : "(ninguno)"}`, { before: cur.aliases, after: v.value });
+    return { aliases: v.value };
+  });
 }

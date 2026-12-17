@@ -11,6 +11,7 @@ import { formatDateTime } from "@/lib/format";
 import { productImageUrl } from "@/lib/images";
 import { ProductForm } from "../product-form";
 import { AdjustButton } from "../adjust-button";
+import { AliasField } from "../alias-field";
 
 export const metadata = { title: "Editar producto" };
 
@@ -47,6 +48,7 @@ export default async function ProductoPage({ params }: PageProps<"/productos/[id
         categories={categories.filter((c) => c.active || c.id === product.categoryId).map(({ id, name, icon, color }) => ({ id, name, icon, color }))}
         canPrice={can(user.role, "product.price")} canAdjust={canAdjust}
       />
+      <AliasField productId={product.id} initial={product.aliases} />
 
       <section className="mt-8" aria-labelledby="kardex-title">
         <div className="mb-3 flex items-center justify-between gap-3">

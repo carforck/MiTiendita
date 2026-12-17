@@ -46,16 +46,21 @@ function useVisualViewport() {
   return box;
 }
 
-export function PayDialog({ total, methods: payMethods, canDiscount, canCredit = false, customer = null, tablet, onClose, onPay }: {
+export function PayDialog({ total, methods: payMethods, canDiscount, canCredit = false, customer = null, tablet, onClose, onPay, initialCash }: {
   total: number; methods: PayMethod[]; canDiscount: boolean; tablet: boolean; onClose: () => void;
   /** Permiso `credit.sell`: muestra la opción «Fiado». */
   canCredit?: boolean;
   customer?: CreditCustomer;
   onPay: (payments: PaymentOut[], orderDiscount: number, credit: number, adminPin?: string) => Promise<string | null>;
+  /** Efectivo prellenado (p. ej. el Ayudante: «cóbrale con 20 mil» o «cobra exacto»). Se confirma igual con un toque. */
+  initialCash?: number | "exact" | null;
 }) {
   const methods: Tile[] = canCredit ? [...payMethods, CREDIT_TILE] : payMethods;
   const cashId = methods.find((m) => m.kind === "cash")?.id ?? methods[0]?.id;
-  const [tender, setTender] = useState<Tender>({});
+  const [tender, setTender] = useState<Tender>(() => {
+    const c = initialCash === "exact" ? total : initialCash;
+    return c && c > 0 && cashId !== undefined && methods.some((m) => m.id === cashId && m.kind === "cash") ? { [cashId]: c } : {};
+  });
   const [adminPin, setAdminPin] = useState("");
   const [discount, setDiscount] = useState("");
   const [showDiscount, setShowDiscount] = useState(false);

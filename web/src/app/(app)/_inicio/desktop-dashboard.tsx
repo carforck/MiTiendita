@@ -1,13 +1,13 @@
 import Link from "next/link";
 import clsx from "clsx";
-import { ArrowRight, HandCoins, Percent, Receipt, ShoppingBasket, Wallet } from "lucide-react";
+import { ArrowRight, Percent, Receipt, ShoppingBasket, Wallet } from "lucide-react";
 import { IconTile, TINT } from "@/components/icons";
 import { BarChart, Delta, Donut, ShareBars } from "@/components/charts";
 import { Badge, Card } from "@/components/ui";
 import { categoryLook } from "@/domain/expenses";
 import { formatMoney, formatTime } from "@/lib/format";
 import type { dashboardRange, Range } from "@/server/reports";
-import { AlertList, buildAlerts, Hero, HERO_LABEL, METHOD_COLOR } from "./mobile-dashboard";
+import { AlertList, buildAlerts, Hero, heroCurrent, HERO_LABEL, METHOD_COLOR } from "./mobile-dashboard";
 
 type Data = Awaited<ReturnType<typeof dashboardRange>>;
 type Series = { key: string; label: string; total: number; count: number; title?: string }[];
@@ -27,7 +27,7 @@ export function DesktopDashboard({ d, range, series, vs, avg, prevAvg, lowCount,
     <div className="space-y-4">
       {/* Fila 1: lo vendido (con su mini gráfica) y lo que hay que atender */}
       <div className="grid gap-4 xl:grid-cols-3">
-        <div className="xl:col-span-2"><Hero label={HERO_LABEL[range]} value={d.cur.net} prev={d.prev.net} vs={vs} count={d.cur.count} series={series} /></div>
+        <div className="xl:col-span-2"><Hero label={HERO_LABEL[range]} value={d.cur.net} prev={d.prev.net} vs={vs} count={d.cur.count} series={series} current={heroCurrent(d)} hourly={range === "hoy"} /></div>
         <section>
           <h2 className="mb-2 px-1 text-[13px] font-semibold uppercase tracking-wide text-ink-2">Para atender</h2>
           <AlertList alerts={buildAlerts(d, lowCount)} />
@@ -35,16 +35,11 @@ export function DesktopDashboard({ d, range, series, vs, avg, prevAvg, lowCount,
       </div>
 
       {/* Fila 2: indicadores */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Kpi c="indigo" icon={<Percent className="size-4" />} label="Margen bruto" value={formatMoney(d.cur.margin)} delta={<Delta cur={d.cur.margin} prev={d.prev.margin} label={vs} />} hint={`${Math.round(marginPct * 100)} % sobre las ventas`} />
         <Kpi c="green" icon={<Wallet className="size-4" />} label="Utilidad" value={formatMoney(d.expenses.profit)} danger={d.expenses.profit < 0} delta={<Delta cur={d.expenses.profit} prev={d.expenses.prevProfit} label={vs} />} hint={`Margen − ${formatMoney(d.expenses.cur.approved)} en gastos`} />
         <Kpi c="blue" icon={<Receipt className="size-4" />} label="Transacciones" value={d.cur.count.toLocaleString("es-CO")} delta={<Delta cur={d.cur.count} prev={d.prev.count} label={vs} />} hint={range === "hoy" ? undefined : `${(d.cur.count / d.days).toLocaleString("es-CO", { maximumFractionDigits: 1 })} por día`} />
         <Kpi c="orange" icon={<ShoppingBasket className="size-4" />} label="Ticket promedio" value={formatMoney(avg)} delta={<Delta cur={avg} prev={prevAvg} label={vs} />} />
-        <Link href="/clientes?f=por-cobrar" className="rounded-[var(--radius-card,1rem)] focus-visible:outline-2 focus-visible:outline-accent">
-          <Kpi c="pink" icon={<HandCoins className="size-4" />} label="Fiado por cobrar" value={formatMoney(d.credit.total)}
-            delta={<span className="text-xs text-ink-2">{d.credit.count} {d.credit.count === 1 ? "cliente debe" : "clientes deben"}{d.credit.overLimit ? ` · ${d.credit.overLimit} pasaron el cupo` : ""}</span>}
-            hint={`En el período: fiado ${formatMoney(d.credit.sold)} · abonos ${formatMoney(d.credit.paid)}`} />
-        </Link>
       </div>
 
       {/* Fila 3: ventas en el tiempo + cómo pagan */}

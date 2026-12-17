@@ -129,3 +129,10 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; }
 @keyframes nav-progress { from { width: 0%; } to { width: 85%; } }
 .nav-progress { animation: nav-progress 8s cubic-bezier(0.1, 0.7, 0.2, 1) forwards; }
 @media (prefers-reduced-motion: reduce) { .toast-in { animation: none; } .nav-progress { animation: none; width: 60%; } }
+
+/* Banner del Inicio: las "islas" entran una tras otra (sin animación si el usuario la reduce) */
+@keyframes island-in { from { opacity: 0; translate: 0 10px; scale: 0.96; } to { opacity: 1; translate: 0 0; scale: 1; } }
+.island-in { animation: island-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes banner-zoom { from { scale: 1.06; } to { scale: 1; } }
+.banner-zoom { animation: banner-zoom 1.2s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@media (prefers-reduced-motion: reduce) { .island-in, .banner-zoom { animation: none; } }

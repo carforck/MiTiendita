@@ -18,8 +18,10 @@ export function Lottie({ src, className, speed = 1, delay = 0, loopSegment }: {
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const seg = loopSegment ? ([loopSegment[0], loopSegment[1]] as [number, number]) : null;
     const t = setTimeout(async () => {
-      const { default: lottie } = await import("lottie-web/build/player/lottie_light");
-      if (cancelled || !box.current) return;
+      // Si el reproductor no carga (sin red o al salir de la página) queda sin animación, sin error suelto
+      const mod = await import("lottie-web/build/player/lottie_light").catch(() => null);
+      if (!mod || cancelled || !box.current) return;
+      const lottie = mod.default;
       const a = lottie.loadAnimation({ container: box.current, renderer: "svg", loop: !reduce && !seg, autoplay: !reduce, path: src, rendererSettings: { preserveAspectRatio: "xMidYMid meet" } });
       a.setSpeed(speed);
       if (seg && !reduce) a.addEventListener("complete", () => { a.loop = true; a.playSegments(seg, true); });

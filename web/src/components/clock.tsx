@@ -27,7 +27,7 @@ const getSnapshot = () => now; // estable entre llamadas; subscribe() fija la ho
 const getServerSnapshot = () => 0; // en el servidor no hay hora: se muestra un marcador del mismo tamaño
 
 /** Fecha y hora en vivo (hora de Colombia). */
-export function Clock({ variant = "pill", className }: { variant?: "pill" | "hero" | "compact"; className?: string }) {
+export function Clock({ variant = "pill", className }: { variant?: "pill" | "hero" | "compact" | "banner"; className?: string }) {
   const t = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   const d = t ? new Date(t) : null;
   const time = d ? timeFmt.format(d).replace(/\s?a\.\s?m\./, "\u00a0a.\u00a0m.").replace(/\s?p\.\s?m\./, "\u00a0p.\u00a0m.") : "";
@@ -36,6 +36,15 @@ export function Clock({ variant = "pill", className }: { variant?: "pill" | "her
       <div className={clsx("text-right", className)} aria-live="off">
         <div className={clsx("tabular whitespace-nowrap text-[26px] font-semibold leading-none tracking-tight", !d && "invisible")}>{d ? time : "00:00:00 a. m."}</div>
         <div className="mt-1 whitespace-nowrap text-[13px] text-ink-2 first-letter:uppercase">{d ? dateFmt.format(d) : " "}</div>
+      </div>
+    );
+  }
+  if (variant === "banner") {
+    // Sobre la foto del banner del Inicio: texto blanco, fecha arriba y hora abajo
+    return (
+      <div className={clsx("text-white", className)} aria-live="off">
+        <div className="whitespace-nowrap text-[13px] font-medium text-white/85 first-letter:uppercase">{d ? dateFmt.format(d) : "\u00a0"}</div>
+        <div className={clsx("tabular whitespace-nowrap text-[15px] font-semibold", !d && "invisible")}>{d ? time : "00:00:00 a. m."}</div>
       </div>
     );
   }

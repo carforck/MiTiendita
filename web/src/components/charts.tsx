@@ -153,3 +153,70 @@ export function Donut({ items, label = "Total", size = 148 }: { items: { name: s
     </div>
   );
 }
+
+/**
+ * Mini gráfica de la tarjeta verde del Resumen (sobre fondo de color): barras blancas con esquinas
+ * redondeadas arriba y altura mínima visible, el día (u hora) actual resaltado, la línea punteada
+ * del promedio con su monto, etiquetas abajo (menos si no caben) y tooltip con monto y ventas al
+ * pasar el mouse, tocar o enfocar con el teclado. Incluye la tabla para lectores de pantalla.
+ */
+export function HeroBars({ data, current, caption, unitLabel = "día" }: { data: Bar[]; current?: string; caption: string; unitLabel?: string }) {
+  const cur = data.findIndex((d) => d.key === current);
+  const upto = cur >= 0 ? data.slice(0, cur + 1) : data; // el promedio no cuenta horas que aún no llegan
+  const avg = upto.length ? upto.reduce((s, d) => s + Math.max(0, d.total), 0) / upto.length : 0;
+  const max = Math.max(1, ...data.map((d) => d.total));
+  const top = max * 1.08; // aire arriba de la barra más alta
+  const h = (v: number) => `${(Math.max(0, v) / top) * 100}%`;
+  const every = Math.max(1, Math.ceil(data.length / 8));
+  const everySm = Math.max(1, Math.ceil(data.length / 7));
+  const short = (v: number) => `$ ${compact.format(v / 100)}`;
+  // Etiqueta cada `every` barras (menos en el celular) y nunca pegada a la del día actual
+  const lg = (i: number) => i % every === 0 && !(cur >= 0 && Math.abs(i - cur) < every);
+  const sm = (i: number) => i % everySm === 0 && !(cur >= 0 && Math.abs(i - cur) < everySm);
+  return (
+    <figure className="mt-4">
+      <div className="relative h-24 md:h-28">
+        {/* Línea de promedio: punteada, tenue, con su monto */}
+        {avg > 0 && (
+          <div aria-hidden className="pointer-events-none absolute inset-x-0 z-10 border-t-[1.5px] border-dashed border-white/70" style={{ bottom: h(avg) }}>
+            <span className="tabular absolute -top-[18px] right-0 rounded-full bg-black/20 px-1.5 text-[10px] font-medium leading-4 text-white">Prom. {short(avg)}</span>
+          </div>
+        )}
+        <div className="absolute inset-0 flex items-end gap-[3px] border-b border-white/35">
+          {data.map((d, i) => {
+            const now = i === cur;
+            const align = i < data.length * 0.2 ? "left-0" : i > data.length * 0.8 ? "right-0" : "left-1/2 -translate-x-1/2";
+            return (
+              <div key={d.key} tabIndex={0} aria-label={`${d.title ?? d.label}: ${formatMoney(d.total)}${d.count !== undefined ? `, ${d.count} ${d.count === 1 ? "venta" : "ventas"}` : ""}`}
+                className="group relative flex h-full min-w-0 flex-1 cursor-default items-end justify-center outline-none">
+                <div className="absolute inset-0 rounded-md group-hover:bg-white/10 group-focus-visible:bg-white/15" />
+                <div className={clsx("relative w-full max-w-6 rounded-t-[4px] transition", now ? "bg-white shadow-[0_0_12px_rgb(255_255_255/0.45)]" : "bg-white/45 group-hover:bg-white/70", d.total <= 0 && (cur >= 0 && i > cur ? "!bg-white/10" : "!bg-white/20"))}
+                  style={{ height: h(d.total), minHeight: d.total > 0 ? 6 : 3 }} />
+                <div className={clsx("pointer-events-none absolute z-20 hidden whitespace-nowrap rounded-xl bg-black/80 px-3 py-2 text-xs text-white shadow-lg backdrop-blur group-hover:block group-focus:block", align)}
+                  style={{ bottom: `calc(${h(d.total)} + 8px)` }}>
+                  <div className="text-white/70 first-letter:uppercase">{d.title ?? d.label}{now ? (unitLabel === "hora" ? " · esta hora" : " · hoy") : ""}</div>
+                  <div className="tabular text-sm font-semibold">{formatMoney(d.total)}</div>
+                  {d.count !== undefined && <div className="text-white/70">{d.count} {d.count === 1 ? "venta" : "ventas"}</div>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      {/* Etiquetas: en el celular se muestran menos para que no se monten */}
+      <div className="mt-1.5 flex gap-[3px] text-[11px] text-white/80" aria-hidden>
+        {data.map((d, i) => (
+          <div key={d.key} className="relative h-4 min-w-0 flex-1">
+            {(i === cur || lg(i) || sm(i)) && (
+              <span className={clsx("absolute left-1/2 -translate-x-1/2 whitespace-nowrap", i === cur ? "font-semibold text-white" : [!sm(i) && "max-md:hidden", !lg(i) && "md:hidden"])}>
+                {i === cur && unitLabel !== "hora" ? "Hoy" : d.label}
+              </span>
+            )}
+          </div>
+        ))}
+      </div>
+      <figcaption className="sr-only">{caption}</figcaption>
+      <table className="sr-only"><tbody>{data.map((d) => <tr key={d.key}><th>{d.title ?? d.label}</th><td>{formatMoney(d.total)}</td>{d.count !== undefined && <td>{d.count} ventas</td>}</tr>)}</tbody></table>
+    </figure>
+  );
+}

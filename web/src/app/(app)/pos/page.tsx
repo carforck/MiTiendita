@@ -13,7 +13,7 @@ export default async function PosPage() {
   const user = await requirePage("sale.create");
   const [products, categories, methods, customers, session] = await Promise.all([
     db
-      .select({ id: schema.products.id, code: schema.products.code, name: schema.products.name, icon: schema.products.icon, price: schema.products.price, stock: schema.products.stock, minStock: schema.products.minStock, categoryId: schema.products.categoryId, imageAt: schema.products.imageAt })
+      .select({ id: schema.products.id, code: schema.products.code, name: schema.products.name, icon: schema.products.icon, price: schema.products.price, stock: schema.products.stock, minStock: schema.products.minStock, categoryId: schema.products.categoryId, imageAt: schema.products.imageAt, aliases: schema.products.aliases })
       .from(schema.products)
       .where(eq(schema.products.active, true))
       .orderBy(asc(schema.products.name)),
@@ -37,6 +37,7 @@ export default async function PosPage() {
       cashOpen={!!session}
       canDiscount={can(user.role, "sale.discount")}
       canCredit={can(user.role, "credit.sell")}
+      canExpense={can(user.role, "expense.create")}
       cashier={user.name}
       waDirect={whatsappEnabled()}
     />

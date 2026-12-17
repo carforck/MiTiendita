@@ -201,3 +201,25 @@ export async function lowStockCount(): Promise<number> {
   const [r] = await rows<{ n: number }>(sql`select count(*)::int as n from products where active and stock <= min_stock`);
   return n(r?.n);
 }
+
+/**
+ * Lo de hoy para el banner del Inicio, sea cual sea el período elegido: vendido neto hoy (hora de Bogotá)
+ * y la última venta (cuándo, cuánto y quién cobró). Una sola consulta pequeña.
+ */
+export async function todayGlance(userId: number | null) {
+  const own = userId === null ? sql`true` : sql`s.user_id = ${userId}`;
+  const lo = sql`(((now() at time zone ${TZ})::date)::timestamp at time zone ${TZ})`;
+  const [r] = await rows<{ count: number; total: number; ret: number; last_at: string | null; last_total: number | null; last_by: string | null }>(sql`
+    select (select count(*) from sales s where s.status='completed' and s.created_at >= ${lo} and ${own}) as count,
+           (select coalesce(sum(total),0) from sales s where s.status='completed' and s.created_at >= ${lo} and ${own}) as total,
+           (select coalesce(sum(r.total),0) from sale_returns r join sales s on s.id=r.sale_id where r.created_at >= ${lo} and ${own}) as ret,
+           l.created_at as last_at, l.total as last_total, l.name as last_by
+    from (select 1) x left join lateral (
+      select s.created_at, s.total, u.name from sales s join users u on u.id=s.user_id
+      where s.status='completed' and ${own} order by s.created_at desc limit 1
+    ) l on true`);
+  return {
+    count: n(r?.count), net: n(r?.total) - n(r?.ret),
+    last: r?.last_at ? { at: new Date(r.last_at), total: n(r.last_total), by: String(r.last_by ?? "") } : null,
+  };
+}

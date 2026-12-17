@@ -49,11 +49,12 @@ function useAutoLock(enabled: boolean) {
   }, [enabled]);
 }
 
-export function LockScreen({ name, noPassword }: { name: string; noPassword?: boolean }) {
+export function LockScreen({ name, noPassword, demoPin }: { name: string; noPassword?: boolean; demoPin?: string }) {
   const [paused, setPaused] = useState<false | "manual" | "auto">(false);
   const [mode, setMode] = useState<"pin" | "password" | null>(null); // null = consultando si tiene PIN
   const [hasPin, setHasPin] = useState(false);
   const [pin, setPin] = useState("");
+  const pressRef = useRef<((k: string) => void) | null>(null);
   const [show, setShow] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -93,7 +94,17 @@ export function LockScreen({ name, noPassword }: { name: string; noPassword?: bo
   useEffect(() => {
     if (!paused) return;
     const inside = (t: EventTarget | null) => !!(t instanceof Node && root.current?.contains(t));
-    const block = (e: Event) => { if (!inside(e.target)) { e.stopImmediatePropagation(); e.preventDefault(); } };
+    const block = (e: Event) => {
+      if (inside(e.target)) return;
+      e.stopImmediatePropagation(); e.preventDefault();
+      // Si el foco quedó fuera (p. ej. en <body>), las teclas del PIN igual cuentan: se pasan al teclado de la pausa
+      if (e.type === "keydown") {
+        const k = (e as KeyboardEvent).key;
+        const key = /^\d$/.test(k) ? k : k === "Backspace" ? "⌫" : k === "Enter" ? "ok" : null;
+        if (key && pressRef.current) pressRef.current(key);
+        input.current?.focus();
+      }
+    };
     const keepFocus = (e: FocusEvent) => { if (!inside(e.target)) input.current?.focus(); };
     for (const t of ["keydown", "keypress", "keyup", "paste"]) window.addEventListener(t, block, true);
     window.addEventListener("focusin", keepFocus, true);
@@ -131,6 +142,9 @@ export function LockScreen({ name, noPassword }: { name: string; noPassword?: bo
     setPin((p) => (p.length < PIN_MAX ? p + k : p));
   };
 
+  // eslint-disable-next-line react-hooks/refs -- se lee solo en eventos
+  pressRef.current = mode === "pin" ? press : null;
+
   if (!paused) return null;
 
   return createPortal(
@@ -144,6 +158,11 @@ export function LockScreen({ name, noPassword }: { name: string; noPassword?: bo
           {paused === "auto" ? "Se pausó sola por inactividad. " : ""}Turno de {name}.{" "}
           {noPassword ? "" : mode === "pin" ? "Escribe tu PIN para continuar." : mode === "password" ? "Escribe tu contraseña para continuar." : ""}
         </p>
+        {demoPin && !noPassword && (
+          <p className="mx-auto mt-3 inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-[13px] ring-1 ring-white/25" data-testid="demo-pin">
+            Demo · PIN <span className="tabular font-semibold tracking-[0.2em]">{demoPin}</span>
+          </p>
+        )}
 
         {noPassword ? (
           <button type="button" onClick={resume} className="mt-6 h-12 w-full rounded-xl bg-white font-semibold text-[#1a8f3c]">Continuar (modo prueba)</button>

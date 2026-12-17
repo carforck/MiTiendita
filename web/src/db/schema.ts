@@ -56,6 +56,8 @@ export const products = pgTable(
     minStock: integer("min_stock").notNull().default(0),
     active: boolean("active").notNull().default(true),
     imageAt: timestamp("image_at", { withTimezone: true }), // fecha de la foto; también versiona su URL
+    // Cómo lo pide la gente ("pan", "pola"): el Ayudante los usa para encontrarlo. Los edita el admin.
+    aliases: text("aliases").array().notNull().default(sql`'{}'::text[]`),
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at", { withTimezone: true }),
   },
@@ -374,3 +376,29 @@ export const invoiceShares = pgTable("invoice_shares", {
   data: bytea("data").notNull(),
   createdAt: createdAt(),
 });
+
+/**
+ * Bitácora del Ayudante (métricas del piloto): cada comando escrito o dictado, quién lo resolvió
+ * (reglas o IA), cuántos tokens gastó y si el usuario lo confirmó o lo corrigió. No guarda audio.
+ */
+export const assistantLog = pgTable(
+  "assistant_log",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
+    userName: text("user_name").notNull(),
+    context: text("context").notNull(), // "pos" | "inicio"
+    text: text("text").notNull(),
+    source: text("source").notNull(), // "rules" | "ai" | "off" (IA no activada) | "limit" (tope alcanzado)
+    intent: text("intent"), // add, pay, choose, query:ventas, ai:answer…
+    tools: text("tools").array(), // herramientas que llamó la IA
+    inputTokens: integer("input_tokens").notNull().default(0),
+    outputTokens: integer("output_tokens").notNull().default(0),
+    cacheReadTokens: integer("cache_read_tokens").notNull().default(0),
+    latencyMs: integer("latency_ms"),
+    outcome: text("outcome").notNull().default("pending"), // pending | applied | confirmed | corrected | cancelled | answered | failed
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }),
+  },
+  (t) => [index("assistant_log_created_idx").on(t.createdAt), index("assistant_log_source_idx").on(t.source, t.createdAt)],
+);

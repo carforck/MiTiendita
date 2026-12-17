@@ -13,6 +13,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { checkoutAction } from "@/app/actions";
 import { Badge, Button, Input } from "@/components/ui";
+import { AssistantButton, type CartApi } from "@/components/assistant";
+import { assistantOutcomeAction } from "@/app/(app)/assistant-actions";
 import { IconTile } from "@/components/icons";
 import { formatMoney } from "@/domain/money";
 import { codeIncludes, normalizeCode, sameCode } from "@/domain/products";
@@ -24,7 +26,7 @@ import { PayDialog, type PayMethod } from "./pay-dialog";
 import { QuickSaleSheet, type QuickItem } from "./quick-sale";
 import { SaleDone } from "./sale-done";
 
-type Product = { id: number; code: string; name: string; icon: string | null; price: number; stock: number; minStock: number; categoryId: number; imageUrl: string | null };
+type Product = { id: number; code: string; name: string; icon: string | null; price: number; stock: number; minStock: number; categoryId: number; imageUrl: string | null; aliases?: string[] };
 type Method = PayMethod;
 /** Línea del carrito. La venta rápida (sin producto) lleva `quick` y un productId negativo solo para identificarla aquí. */
 type Line = { productId: number; quantity: number; quick?: QuickItem };
@@ -58,6 +60,7 @@ export function Pos(props: {
   cashOpen: boolean;
   canDiscount: boolean;
   canCredit?: boolean;
+  canExpense?: boolean;
   cashier: string;
   waDirect: boolean;
 }) {
@@ -83,6 +86,8 @@ export function Pos(props: {
   const [customerId, setCustomerId] = useState<number | null>(saved.customerId);
   const router = useRouter();
   const [paying, setPaying] = useState(false);
+  // Cobro abierto por el Ayudante: efectivo prellenado y el registro del comando (confirmado o cancelado)
+  const [payPrefill, setPayPrefill] = useState<{ cash: number | "exact" | null; log: Promise<number | null> } | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [quickOpen, setQuickOpen] = useState(false);
@@ -121,7 +126,7 @@ export function Pos(props: {
       if (e.key === "F1") { e.preventDefault(); setHelp((h) => !h); }
       if (e.key === "F2") { e.preventDefault(); searchRef.current?.focus(); searchRef.current?.select(); }
       if (e.key === "F4") { e.preventDefault(); document.getElementById("pos-customer")?.focus(); }
-      if (e.key === "F9" && !paying && lines.length) { e.preventDefault(); if (props.cashOpen) setPaying(true); else warnCashClosed(); }
+      if (e.key === "F9" && !paying && lines.length) { e.preventDefault(); setPayPrefill(null); if (props.cashOpen) setPaying(true); else warnCashClosed(); }
       if (e.key === "F3") { e.preventDefault(); if (!paying) setQuickOpen(true); }
       if (e.key === "Escape") { setPaying(false); setHelp(false); }
     };
@@ -175,6 +180,7 @@ export function Pos(props: {
 
   // Cobrar con la caja cerrada: explicar qué hacer en vez de un botón muerto
   const requestPay = () => {
+    setPayPrefill(null);
     if (props.cashOpen) setPaying(true);
     else warnCashClosed();
   };
@@ -207,6 +213,47 @@ export function Pos(props: {
     add(p, qty);
   };
   useScannerGun(onCode, !paying && !receipt && !quickOpen);
+
+  /* ───── Ayudante: maneja ESTE carrito (agregar, quitar, cliente) y abre el cobro de siempre ───── */
+  const linesRef = useRef(lines);
+  useEffect(() => { linesRef.current = lines; });
+  const assistant: CartApi = {
+    products, customers: props.customers.map((c) => ({ id: c.id, name: c.name })), cart: lines,
+    add: (id, qty) => {
+      const p = byId.get(id);
+      if (!p) return "Ese producto ya no está disponible.";
+      const have = linesRef.current.find((l) => l.productId === id)?.quantity ?? 0;
+      if (have + qty > p.stock) return `Sin stock suficiente de ${p.name}${p.stock ? ` (hay ${p.stock})` : ""}.`;
+      linesRef.current = have ? linesRef.current.map((l) => (l.productId === id ? { ...l, quantity: l.quantity + qty } : l)) : [...linesRef.current, { productId: id, quantity: qty }];
+      setLines(linesRef.current);
+      setLineSel(id);
+      return null;
+    },
+    remove: (id, qty) => {
+      linesRef.current = linesRef.current.flatMap((l) => (l.productId !== id ? [l] : qty && l.quantity > qty ? [{ ...l, quantity: l.quantity - qty }] : []));
+      setLines(linesRef.current);
+    },
+    clear: () => { linesRef.current = []; setLines([]); },
+    setCustomer: (id) => setCustomerId(id),
+    snapshot: () => ({ lines: linesRef.current, customerId }),
+    restore: (snap) => {
+      const s = snap as { lines: Line[]; customerId: number | null } | undefined;
+      if (!s) return;
+      linesRef.current = s.lines; setLines(s.lines); setCustomerId(s.customerId);
+    },
+    pay: (cash, log) => {
+      if (!linesRef.current.length) return "La venta está vacía: primero dime qué lleva.";
+      if (!props.cashOpen) return "Tu caja está cerrada. Ábrela en Caja para poder cobrar.";
+      setPayPrefill({ cash, log });
+      setPaying(true);
+      return null;
+    },
+  };
+  const closePay = () => {
+    if (payPrefill) void payPrefill.log.then((id) => { if (id) void assistantOutcomeAction(id, "cancelled"); });
+    setPayPrefill(null);
+    setPaying(false);
+  };
 
   const activeLine = lineSel !== null && lines.some((l) => l.productId === lineSel) ? lineSel : lines.at(-1)?.productId ?? null;
   // Teclado físico sin foco en un campo (p. ej. tras tocar un producto con el mouse):
@@ -330,6 +377,7 @@ export function Pos(props: {
                     <CirclePause className="size-4" /> En espera <span className="tabular grid min-w-5 place-items-center rounded-full bg-warn px-1 text-[11px] font-semibold text-white">{held.length}</span>
                   </button>
                 )}
+                <AssistantButton context="pos" api={assistant} canExpense={!!props.canExpense} cashOpen={props.cashOpen} className={tablet ? "h-12" : "h-10"} />
                 <button onClick={() => setQuickOpen(true)} title="Venta rápida por monto (F3)"
                   className={clsx("flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-surface px-3 text-[13px] font-medium text-ink transition hover:border-accent hover:text-accent", tablet ? "h-12" : "h-10")}>
                   <Coins className="size-4" /> Venta rápida
@@ -416,7 +464,8 @@ export function Pos(props: {
             const c = props.customers.find((x) => x.id === customerId);
             return c ? { name: c.name, enabled: !!c.creditEnabled, limit: c.creditLimit ?? 0, balance: c.creditBalance ?? 0 } : null;
           })()}
-          onClose={() => setPaying(false)}
+          initialCash={payPrefill?.cash}
+          onClose={closePay}
           onPay={async (payments, orderDiscount, credit, adminPin) => {
             const items = lines.filter((l) => !l.quick).map((l) => ({ productId: l.productId, quantity: l.quantity }));
             const quickItems = lines.flatMap((l) => (l.quick ? [{ description: l.quick.name, amount: l.quick.price, quantity: l.quantity, categoryId: l.quick.categoryId }] : []));
@@ -442,6 +491,7 @@ export function Pos(props: {
               ],
             });
             setCartOpen(false);
+            if (payPrefill) { void payPrefill.log.then((id) => { if (id) void assistantOutcomeAction(id, "confirmed"); }); setPayPrefill(null); }
             return null;
           }}
         />
